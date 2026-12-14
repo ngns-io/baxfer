@@ -106,9 +106,13 @@ func Upload(c *cli.Context, uploader Uploader, log logger.Logger) error {
 		return cli.Exit("No root directory specified", 1)
 	}
 
+	backupExt := normalizeExt(c.String("backupext"))
+	if backupExt == "" {
+		return cli.Exit("Backup extension must not be empty", 1)
+	}
+
 	compress := c.Bool("compress")
 	keyPrefix := c.String("keyprefix")
-	backupExt := c.String("backupext")
 	nonInteractive := c.Bool("non-interactive")
 
 	return filepath.Walk(rootDir, func(path string, info os.FileInfo, err error) error {
@@ -123,7 +127,7 @@ func Upload(c *cli.Context, uploader Uploader, log logger.Logger) error {
 			return err
 		}
 
-		if info.IsDir() || filepath.Ext(path) != backupExt {
+		if info.IsDir() || !hasExt(path, backupExt) {
 			return nil
 		}
 
@@ -262,7 +266,7 @@ func Prune(c *cli.Context, uploader Uploader, log logger.Logger) error {
 		return cli.Exit("Prune age must be a positive duration (e.g., 720h for 30 days)", 1)
 	}
 
-	backupExt := c.String("backupext")
+	backupExt := normalizeExt(c.String("backupext"))
 	if backupExt == "" {
 		return cli.Exit("Backup extension must not be empty", 1)
 	}
@@ -343,9 +347,23 @@ func normalizePrefix(prefix string) string {
 // isBackupKey reports whether key is a backup that baxfer uploads: one with
 // the backup extension, or the .zip that --compress produces from it.
 func isBackupKey(key, backupExt string) bool {
-	ext := path.Ext(key)
+	return hasExt(key, backupExt) || hasExt(key, ".zip")
+}
 
-	return ext == backupExt || ext == ".zip"
+// normalizeExt lets the backup extension be given with or without its dot.
+func normalizeExt(ext string) string {
+	if ext == "" || strings.HasPrefix(ext, ".") {
+		return ext
+	}
+
+	return "." + ext
+}
+
+// hasExt reports whether name ends in ext, ignoring case (backups made on
+// Windows are often .BAK). Matching the whole suffix rather than
+// filepath.Ext also supports multi-part extensions such as .tar.gz.
+func hasExt(name, ext string) bool {
+	return len(name) >= len(ext) && strings.EqualFold(name[len(name)-len(ext):], ext)
 }
 
 func outputWriter(c *cli.Context) io.Writer {
