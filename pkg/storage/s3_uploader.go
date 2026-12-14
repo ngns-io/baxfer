@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"io"
-	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -17,17 +16,7 @@ type S3Uploader struct {
 }
 
 func NewS3Uploader(region, bucket string, log logger.Logger) (*S3Uploader, error) {
-	// Use provided region, or AWS_REGION env var, or default to us-east-1
-	if region == "" {
-		region = os.Getenv("AWS_REGION")
-		if region == "" {
-			region = "us-east-1"
-		}
-	}
-
-	cfg, err := config.LoadDefaultConfig(context.Background(),
-		config.WithRegion(region),
-	)
+	cfg, err := newS3Config(context.Background(), region)
 	if err != nil {
 		return nil, err
 	}
@@ -47,10 +36,31 @@ func NewS3Uploader(region, bucket string, log logger.Logger) (*S3Uploader, error
 
 	log.Info("Initialized storage provider",
 		"provider", "AWS S3",
-		"region", region,
+		"region", cfg.Region,
 		"bucket", bucket)
 
 	return uploader, nil
+}
+
+// newS3Config loads the AWS configuration. The region comes from the --region
+// flag if given, otherwise from the SDK's usual sources (AWS_REGION, then the
+// AWS profile), and only falls back to us-east-1 when none of them set one.
+func newS3Config(ctx context.Context, region string) (aws.Config, error) {
+	var options []func(*config.LoadOptions) error
+	if region != "" {
+		options = append(options, config.WithRegion(region))
+	}
+
+	cfg, err := config.LoadDefaultConfig(ctx, options...)
+	if err != nil {
+		return aws.Config{}, err
+	}
+
+	if cfg.Region == "" {
+		cfg.Region = "us-east-1"
+	}
+
+	return cfg, nil
 }
 
 func (u *S3Uploader) Upload(ctx context.Context, key string, reader io.Reader, size int64) error {
