@@ -264,10 +264,13 @@ You can obtain these credentials by following these steps:
 4. Attach the `AmazonS3FullAccess` policy to the user (or a more restrictive custom policy if desired).
 5. Generate new access keys for the user and securely store the Access Key ID and Secret Access Key.
 
-Please note that the AWS region can be specified in three ways, in order of precedence:
+Please note that the AWS region is taken from, in order of precedence:
 1. Command line flag: `--region` or `-r`
 2. Environment variable: `AWS_REGION`
-3. Default value: "us-east-1" for s3 and "us-west-002" for b2s3
+3. The region in your AWS config profile (`~/.aws/config`, or the profile named by `AWS_PROFILE`)
+4. Default value: "us-east-1"
+
+(For b2s3, see the region rules in the Backblaze B2 section.)
 
 Example usage with region specified by command line flag:
 ```bash
