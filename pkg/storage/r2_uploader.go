@@ -74,10 +74,11 @@ func (u *R2Uploader) Upload(ctx context.Context, key string, reader io.Reader, s
 		ChecksumAlgorithm: types.ChecksumAlgorithmCrc32,
 	}
 
-	// Force path-style addressing for R2
-	_, err := u.Client.PutObject(ctx, input, func(o *s3.Options) {
-		o.UsePathStyle = true
-	})
+	// Go through the multipart upload manager rather than a single PutObject:
+	// it buffers streams of unknown length (such as --compress output) into
+	// parts with a known Content-Length, and handles files over the 5 GB
+	// single-request limit.
+	_, err := u.Uploader.Upload(ctx, input)
 	return err
 }
 
