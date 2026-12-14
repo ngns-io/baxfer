@@ -103,7 +103,8 @@ Options:
 - `--provider`, `-p`: Storage provider (s3, b2, b2s3, r2, or sftp) [default: "s3"]
 - `--region`, `-r`: AWS region (for S3 and b2s3 only) [default: "us-east-1" for s3 and "us-west-002" for b2s3]
 - `--bucket`, `-b`: Storage bucket name (required for s3, b2, b2s3, r2; not used for sftp)
-- `--output`, `-o`: Output file name
+- `--output`, `-o`: Output file name. The download is written to a temporary file and only replaces an existing file once it has fully succeeded
+- `--non-interactive`: Run in non-interactive mode (no progress bars)
 
 SFTP-specific options:
 - `--sftp-host`: SFTP server hostname (env: SFTP_HOST)

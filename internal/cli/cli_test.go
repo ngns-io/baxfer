@@ -111,3 +111,43 @@ func findFlag(flags []cli.Flag, name string) cli.Flag {
 	}
 	return nil
 }
+
+// runApp runs the app with exits captured instead of terminating the test.
+func runApp(t *testing.T, app *cli.App, args ...string) (int, error) {
+	t.Helper()
+
+	exitCode := 0
+	cli.OsExiter = func(code int) { exitCode = code }
+	t.Cleanup(func() { cli.OsExiter = os.Exit })
+
+	t.Setenv("AWS_CONFIG_FILE", os.DevNull)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", os.DevNull)
+
+	err := app.Run(append([]string{"baxfer"}, args...))
+
+	return exitCode, err
+}
+
+func TestDownloadCommand(t *testing.T) {
+	app := NewApp()
+	downloadCmd := findCommand(app.Commands, "download")
+	assert.NotNil(t, downloadCmd)
+
+	for _, name := range []string{"provider", "region", "bucket", "output", "non-interactive"} {
+		assert.NotNil(t, findFlag(downloadCmd.Flags, name), "Flag %s should exist", name)
+	}
+}
+
+func TestDownloadCommand_ShowsTheUnderlyingError(t *testing.T) {
+	dir := t.TempDir()
+	missingDir := filepath.Join(dir, "missing")
+
+	exitCode, err := runApp(t, NewApp(), "download",
+		"--bucket", "bucket", "--non-interactive",
+		"--output", filepath.Join(missingDir, "db.bak"),
+		"--logfile", filepath.Join(dir, "baxfer.log"),
+		"db.bak")
+
+	assert.Equal(t, 1, exitCode)
+	assert.ErrorContains(t, err, missingDir)
+}
