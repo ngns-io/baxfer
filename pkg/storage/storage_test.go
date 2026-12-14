@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
 )
 
@@ -54,10 +55,13 @@ func (m *MockLogger) Close() error {
 // MockUploader is a mock implementation of the Uploader interface
 type MockUploader struct {
 	mock.Mock
-	UploadedData bytes.Buffer
+	UploadedData       bytes.Buffer
+	ReaderWasStreaming bool
 }
 
 func (m *MockUploader) Upload(ctx context.Context, key string, reader io.Reader, size int64) error {
+	_, m.ReaderWasStreaming = reader.(readSeekerAt)
+
 	// Drain the reader before calling m.Called so testify never holds a
 	// reference to a live io.PipeReader, which would cause a data race
 	// when AssertExpectations inspects arguments via reflection.
@@ -569,4 +573,51 @@ func TestUpload_RejectsEmptyBackupExtension(t *testing.T) {
 
 	assert.Error(t, err)
 	mockUploader.AssertNotCalled(t, "Upload", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestUpload_ProgressBarKeepsTheFileSeekable(t *testing.T) {
+	dir := t.TempDir()
+	assert.NoError(t, os.WriteFile(filepath.Join(dir, "db.bak"), []byte("test data"), 0o644))
+
+	mockUploader := new(MockUploader)
+	mockLogger := NewMockLogger()
+	mockUploader.On("FileExists", mock.Anything, "db.bak").Return(false, nil)
+	mockUploader.On("Upload", mock.Anything, "db.bak", mock.Anything).Return(nil)
+	mockLogger.On("Info", mock.Anything, mock.Anything).Return()
+
+	err := Upload(newUploadContext(t, "--non-interactive=false", dir), mockUploader, mockLogger)
+
+	assert.NoError(t, err)
+	assert.True(t, mockUploader.ReaderWasStreaming, "uploaders must still be able to read the file in parts")
+	assert.Equal(t, "test data", mockUploader.UploadedData.String())
+}
+
+func TestWithProgress_ReportsBytesReadAnyWay(t *testing.T) {
+	file, err := os.Open(writeTempFile(t, "0123456789"))
+	assert.NoError(t, err)
+	defer file.Close()
+
+	var progress bytes.Buffer
+	reader := withProgress(file, &progress)
+
+	streaming, ok := reader.(readSeekerAt)
+	require.True(t, ok)
+
+	part := make([]byte, 4)
+	_, err = streaming.ReadAt(part, 6)
+	assert.NoError(t, err)
+	assert.Equal(t, "6789", string(part))
+
+	_, err = streaming.Read(part)
+	assert.NoError(t, err)
+	assert.Equal(t, 8, progress.Len())
+}
+
+func writeTempFile(t *testing.T, contents string) string {
+	t.Helper()
+
+	name := filepath.Join(t.TempDir(), "file")
+	assert.NoError(t, os.WriteFile(name, []byte(contents), 0o644))
+
+	return name
 }
