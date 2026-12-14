@@ -69,3 +69,15 @@ func TestR2Uploader_LargeUploadUsesMultipart(t *testing.T) {
 	assert.Equal(t, 3, countRequests(requests, http.MethodPut, "partNumber="), "upload parts")
 	assert.Equal(t, 1, countRequests(requests, http.MethodPost, "uploadId="), "complete multipart upload")
 }
+
+func TestNewR2Uploader_RequiresCredentials(t *testing.T) {
+	t.Setenv("CF_ACCOUNT_ID", "")
+	t.Setenv("CF_ACCESS_KEY_ID", "")
+	t.Setenv("CF_ACCESS_KEY_SECRET", "")
+
+	_, err := NewR2Uploader("bucket", nopLogger{})
+
+	assert.ErrorContains(t, err, "CF_ACCOUNT_ID")
+	assert.ErrorContains(t, err, "CF_ACCESS_KEY_ID")
+	assert.ErrorContains(t, err, "CF_ACCESS_KEY_SECRET")
+}
