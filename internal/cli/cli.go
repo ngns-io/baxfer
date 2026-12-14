@@ -254,6 +254,16 @@ func sftpFlags() []cli.Flag {
 			Usage:   "Base path on SFTP server",
 			EnvVars: []string{"SFTP_PATH"},
 		},
+		&cli.StringFlag{
+			Name:        "sftp-known-hosts",
+			Usage:       "known_hosts file containing the SFTP server's host key",
+			DefaultText: "~/.ssh/known_hosts",
+			EnvVars:     []string{"SFTP_KNOWN_HOSTS"},
+		},
+		&cli.BoolFlag{
+			Name:  "sftp-insecure-ignore-host-key",
+			Usage: "Accept any SFTP server host key (insecure: the connection can be intercepted)",
+		},
 	}
 }
 
@@ -380,7 +390,17 @@ func getUploader(c *cli.Context, log logger.Logger) (storage.Uploader, error) {
 		if host == "" || user == "" || path == "" {
 			return nil, fmt.Errorf("SFTP provider requires --sftp-host, --sftp-user, and --sftp-path")
 		}
-		return storage.NewSFTPUploader(host, port, user, path, log)
+		hostKeys := storage.SFTPHostKeyPolicy{
+			KnownHostsFile:        c.String("sftp-known-hosts"),
+			InsecureIgnoreHostKey: c.Bool("sftp-insecure-ignore-host-key"),
+		}
+
+		if hostKeys.InsecureIgnoreHostKey {
+			fmt.Fprintln(c.App.ErrWriter, "Warning: SFTP host key checking is disabled; the connection can be intercepted.")
+			log.Warn("SFTP host key checking is disabled", "host", host)
+		}
+
+		return storage.NewSFTPUploader(host, port, user, path, hostKeys, log)
 	default:
 		return nil, fmt.Errorf("unsupported storage provider: %s", provider)
 	}

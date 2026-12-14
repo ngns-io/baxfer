@@ -88,6 +88,8 @@ SFTP-specific options:
 - `--sftp-port`: SFTP server port [default: 22] (env: SFTP_PORT)
 - `--sftp-user`: SFTP username (env: SFTP_USER)
 - `--sftp-path`: Base path on SFTP server (env: SFTP_PATH)
+- `--sftp-known-hosts`: known_hosts file containing the server's host key [default: ~/.ssh/known_hosts] (env: SFTP_KNOWN_HOSTS)
+- `--sftp-insecure-ignore-host-key`: Accept any server host key (insecure; see [SFTP Configuration](#sftp-configuration))
 
 ### Download
 
@@ -111,6 +113,8 @@ SFTP-specific options:
 - `--sftp-port`: SFTP server port [default: 22] (env: SFTP_PORT)
 - `--sftp-user`: SFTP username (env: SFTP_USER)
 - `--sftp-path`: Base path on SFTP server (env: SFTP_PATH)
+- `--sftp-known-hosts`: known_hosts file containing the server's host key [default: ~/.ssh/known_hosts] (env: SFTP_KNOWN_HOSTS)
+- `--sftp-insecure-ignore-host-key`: Accept any server host key (insecure; see [SFTP Configuration](#sftp-configuration))
 
 ### Prune
 
@@ -147,6 +151,8 @@ SFTP-specific options:
 - `--sftp-port`: SFTP server port [default: 22] (env: SFTP_PORT)
 - `--sftp-user`: SFTP username (env: SFTP_USER)
 - `--sftp-path`: Base path on SFTP server (env: SFTP_PATH)
+- `--sftp-known-hosts`: known_hosts file containing the server's host key [default: ~/.ssh/known_hosts] (env: SFTP_KNOWN_HOSTS)
+- `--sftp-insecure-ignore-host-key`: Accept any server host key (insecure; see [SFTP Configuration](#sftp-configuration))
 
 ## CLI Usage Examples
 
@@ -355,6 +361,23 @@ Note: When using SFTP, the `--bucket` flag is not required. Instead, use `--sftp
 - `SFTP_PATH`: Base path on SFTP server (can be set via --sftp-path flag)
 - `SFTP_PRIVATE_KEY`: Path to SSH private key file
 - `SFTP_PASSWORD`: Password for authentication (only used if SFTP_PRIVATE_KEY is not set)
+- `SFTP_KNOWN_HOSTS`: known_hosts file containing the server's host key (can be set via --sftp-known-hosts flag, defaults to ~/.ssh/known_hosts)
+
+### Server host key verification
+
+baxfer checks the SFTP server's identity against a known_hosts file before sending credentials. It refuses servers that aren't listed, and servers whose key has changed. By default it uses `~/.ssh/known_hosts`. Use `--sftp-known-hosts` or `SFTP_KNOWN_HOSTS` to point at another file. This matters for scheduled tasks running as a service account, such as SYSTEM on Windows, whose home directory has no known_hosts file.
+
+To add the server's key, fetch it with `ssh-keyscan`, then check its fingerprint against the one the server's administrator gives you before trusting it:
+
+```bash
+ssh-keyscan -p 22 backup.example.com > backup-host-key
+ssh-keygen -lf backup-host-key          # compare these fingerprints with the server's
+cat backup-host-key >> ~/.ssh/known_hosts
+```
+
+Connecting once with `ssh` or `sftp` and accepting the prompt also adds the key.
+
+`--sftp-insecure-ignore-host-key` turns verification off. Anyone who can intercept the connection could then capture your SFTP password and backups, so use it only for testing.
 
 Example usage with private key authentication:
 ```bash
