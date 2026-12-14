@@ -217,7 +217,7 @@ Note: On Windows, you can use either forward slashes (/) or backslashes (\\) as 
 
 ## Logging Usage
 
-Baxfer includes advanced logging options to help manage log file growth. These options can be placed **either before or after the subcommand** for flexibility:
+Baxfer includes advanced logging options to help manage log file growth. These options can be placed **either before or after the subcommand** for flexibility. If the same option is given in both places, the one after the subcommand wins:
 
 ```
 # Logging flags before subcommand
