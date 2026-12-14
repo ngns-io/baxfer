@@ -196,12 +196,15 @@ func Download(c *cli.Context, uploader Uploader, log logger.Logger) error {
 		outFile = c.String("output")
 	}
 
-	file, err := os.Create(outFile)
+	// Download into a temporary file next to outFile and only rename it into
+	// place on success, so a failed download never destroys an existing file.
+	file, err := os.CreateTemp(filepath.Dir(outFile), "."+filepath.Base(outFile)+".*"+partialSuffix)
 	if err != nil {
 		log.Error("Failed to create output file", "file", outFile, "error", err)
 		return err
 	}
-	defer file.Close()
+
+	tempPath := file.Name()
 
 	nonInteractive := c.Bool("non-interactive")
 	var writer io.Writer = file
@@ -214,14 +217,35 @@ func Download(c *cli.Context, uploader Uploader, log logger.Logger) error {
 		writer = io.MultiWriter(file, bar)
 	}
 
-	err = uploader.Download(c.Context, key, writer)
-	if err != nil {
-		log.Error("Failed to download file", "key", key, "error", err)
+	downloadErr := uploader.Download(c.Context, key, writer)
+	closeErr := file.Close()
+
+	if downloadErr != nil {
+		discardTempFile(tempPath, log)
+		log.Error("Failed to download file", "key", key, "error", downloadErr)
+		return downloadErr
+	}
+
+	if closeErr != nil {
+		discardTempFile(tempPath, log)
+		log.Error("Failed to write output file", "file", outFile, "error", closeErr)
+		return closeErr
+	}
+
+	if err := os.Rename(tempPath, outFile); err != nil {
+		discardTempFile(tempPath, log)
+		log.Error("Failed to replace output file", "file", outFile, "error", err)
 		return err
 	}
 
 	log.Info("File downloaded successfully", "file", outFile)
 	return nil
+}
+
+func discardTempFile(path string, log logger.Logger) {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		log.Warn("Failed to remove temporary download file", "file", path, "error", err)
+	}
 }
 
 func Prune(c *cli.Context, uploader Uploader, log logger.Logger) error {
