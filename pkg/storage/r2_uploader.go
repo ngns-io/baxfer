@@ -26,7 +26,7 @@ func NewR2Uploader(bucket string, log logger.Logger) (*R2Uploader, error) {
 	accessKeySecret := os.Getenv("CF_ACCESS_KEY_SECRET")
 
 	if accountID == "" || accessKeyID == "" || accessKeySecret == "" {
-		return nil, fmt.Errorf("Cloudflare R2 credentials not found in environment variables")
+		return nil, errors.New("missing R2 credentials: set CF_ACCOUNT_ID, CF_ACCESS_KEY_ID and CF_ACCESS_KEY_SECRET")
 	}
 
 	customEndpoint := fmt.Sprintf("https://%s.r2.cloudflarestorage.com", accountID)

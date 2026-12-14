@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,7 +24,7 @@ func NewB2S3Uploader(region, bucket string, log logger.Logger) (*B2S3Uploader, e
 	appKey := os.Getenv("B2_APP_KEY")
 
 	if keyID == "" || appKey == "" {
-		return nil, fmt.Errorf("Backblaze B2 credentials not found in environment variables")
+		return nil, errors.New("missing B2 credentials: set B2_KEY_ID and B2_APP_KEY")
 	}
 
 	region = b2s3Region(region)

@@ -39,3 +39,13 @@ func TestB2S3Client_SignsWithItsRegionWhenNoAWSRegionIsConfigured(t *testing.T) 
 	require.Len(t, fake.Requests(), 1)
 	assert.Equal(t, "us-west-002", fake.Requests()[0].SigningRegion)
 }
+
+func TestNewB2S3Uploader_RequiresCredentials(t *testing.T) {
+	t.Setenv("B2_KEY_ID", "")
+	t.Setenv("B2_APP_KEY", "")
+
+	_, err := NewB2S3Uploader("", "bucket", nopLogger{})
+
+	assert.ErrorContains(t, err, "B2_KEY_ID")
+	assert.ErrorContains(t, err, "B2_APP_KEY")
+}
