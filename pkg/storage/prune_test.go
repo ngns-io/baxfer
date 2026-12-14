@@ -173,3 +173,20 @@ func TestPrune_ContinuesPastFailuresButReturnsThem(t *testing.T) {
 	assert.ErrorIs(t, err, deleteErr)
 	mockUploader.AssertCalled(t, "Delete", mock.Anything, "c.bak")
 }
+
+func TestPrune_MatchesBackupExtensionWithoutDotAndIgnoringCase(t *testing.T) {
+	mockUploader := new(MockUploader)
+	mockLogger := NewMockLogger()
+
+	mockUploader.On("List", mock.Anything, "").Return([]string{"a.bak", "B.BAK", "c.ZIP", "notes.txt", "dbak"}, nil)
+	mockUploader.On("GetFileInfo", mock.Anything, mock.Anything).Return(oldFileInfo(), nil)
+	mockUploader.On("Delete", mock.Anything, mock.Anything).Return(nil)
+	mockLogger.On("Info", mock.Anything, mock.Anything).Return()
+
+	err := Prune(newPruneContext(t, io.Discard, "--age", "24h", "--backupext", "bak"), mockUploader, mockLogger)
+
+	assert.NoError(t, err)
+	mockUploader.AssertNumberOfCalls(t, "Delete", 3)
+	mockUploader.AssertNotCalled(t, "Delete", mock.Anything, "notes.txt")
+	mockUploader.AssertNotCalled(t, "Delete", mock.Anything, "dbak")
+}

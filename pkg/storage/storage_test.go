@@ -541,3 +541,32 @@ func TestUpload_SingleFileRootIsKeyedByItsName(t *testing.T) {
 		})
 	}
 }
+
+func TestUpload_MatchesBackupExtensionWithoutDotAndIgnoringCase(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.bak", "b.BAK", "c.sql", "dbak"} {
+		assert.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("data"), 0o644))
+	}
+
+	mockUploader := new(MockUploader)
+	mockLogger := NewMockLogger()
+	mockUploader.On("FileExists", mock.Anything, mock.Anything).Return(false, nil)
+	mockUploader.On("Upload", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	mockLogger.On("Info", mock.Anything, mock.Anything).Return()
+
+	err := Upload(newUploadContext(t, "--backupext", "bak", dir), mockUploader, mockLogger)
+
+	assert.NoError(t, err)
+	mockUploader.AssertNumberOfCalls(t, "Upload", 2)
+	mockUploader.AssertCalled(t, "Upload", mock.Anything, "a.bak", mock.Anything)
+	mockUploader.AssertCalled(t, "Upload", mock.Anything, "b.BAK", mock.Anything)
+}
+
+func TestUpload_RejectsEmptyBackupExtension(t *testing.T) {
+	mockUploader := new(MockUploader)
+
+	err := Upload(newUploadContext(t, "--backupext", "", t.TempDir()), mockUploader, NewMockLogger())
+
+	assert.Error(t, err)
+	mockUploader.AssertNotCalled(t, "Upload", mock.Anything, mock.Anything, mock.Anything)
+}

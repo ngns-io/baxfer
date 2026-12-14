@@ -79,7 +79,7 @@ Options:
 - `--region`, `-r`: AWS region (for S3 and b2s3 only) [default: "us-east-1" for s3 and "us-west-002" for b2s3]
 - `--bucket`, `-b`: Storage bucket name (required for s3, b2, b2s3, r2; not used for sftp)
 - `--keyprefix`, `-k`: Prefix for storage keys
-- `--backupext`, `-x`: File extension for backup files [default: ".bak"]
+- `--backupext`, `-x`: File extension for backup files, with or without the leading dot; matching ignores case, so `.bak` also matches `.BAK` [default: ".bak"]
 - `--compress`, `-c`: Compress files before uploading
 - `--non-interactive`: Run in non-interactive mode (no progress bars)
 
@@ -127,7 +127,7 @@ Options:
 - `--region`, `-r`: AWS region (for S3 and b2s3 only) [default: "us-east-1" for s3 and "us-west-002" for b2s3]
 - `--bucket`, `-b`: Storage bucket name (required for s3, b2, b2s3, r2; not used for sftp)
 - `--keyprefix`, `-k`: Folder prefix of the keys to prune. `db` matches `db/...` but not `dbarchive/...`
-- `--backupext`, `-x`: File extension of the backups to prune [default: ".bak"]
+- `--backupext`, `-x`: File extension of the backups to prune, matched the same way as for upload [default: ".bak"]
 - `--age`, `-a`: Age of files to prune, as a positive duration (e.g., 720h for 30 days) **[required]**
 - `--dry-run`: List the files that would be deleted without deleting them
 
