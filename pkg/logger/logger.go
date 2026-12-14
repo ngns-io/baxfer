@@ -31,7 +31,7 @@ type Logger interface {
 
 // ZapLogger is the concrete implementation of the Logger interface
 type ZapLogger struct {
-	*zap.SugaredLogger
+	sugar     *zap.SugaredLogger
 	quietMode bool
 }
 
@@ -64,8 +64,8 @@ func New(config LogConfig, quietMode bool) (Logger, error) {
 	logger := zap.New(core)
 
 	return &ZapLogger{
-		SugaredLogger: logger.Sugar(),
-		quietMode:     quietMode,
+		sugar:     logger.Sugar(),
+		quietMode: quietMode,
 	}, nil
 }
 
@@ -77,28 +77,28 @@ func getLogLevel(quietMode bool) zapcore.Level {
 }
 
 func (l *ZapLogger) Close() error {
-	return l.Sync()
+	return l.sugar.Sync()
 }
 
 func (l *ZapLogger) Info(msg string, keysAndValues ...interface{}) {
 	if !l.quietMode {
-		l.SugaredLogger.Infow(msg, keysAndValues...)
+		l.sugar.Infow(msg, keysAndValues...)
 	}
 }
 
 func (l *ZapLogger) Error(msg string, keysAndValues ...interface{}) {
-	l.SugaredLogger.Errorw(msg, keysAndValues...)
+	l.sugar.Errorw(msg, keysAndValues...)
 }
 
 func (l *ZapLogger) Warn(msg string, keysAndValues ...interface{}) {
-	l.SugaredLogger.Warnw(msg, keysAndValues...)
+	l.sugar.Warnw(msg, keysAndValues...)
 }
 
 func (l *ZapLogger) Debug(msg string, keysAndValues ...interface{}) {
-	l.SugaredLogger.Debugw(msg, keysAndValues...)
+	l.sugar.Debugw(msg, keysAndValues...)
 }
 
 func (l *ZapLogger) Fatal(msg string, keysAndValues ...interface{}) {
-	l.SugaredLogger.Fatalw(msg, keysAndValues...)
+	l.sugar.Fatalw(msg, keysAndValues...)
 	// Note: Fatalw already calls os.Exit(1), no need for explicit exit
 }

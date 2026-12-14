@@ -115,11 +115,13 @@ func Upload(c *cli.Context, uploader Uploader, log logger.Logger) error {
 	keyPrefix := c.String("keyprefix")
 	nonInteractive := c.Bool("non-interactive")
 
+	ctx := c.Context
+
 	return filepath.Walk(rootDir, func(path string, info os.FileInfo, err error) error {
 		// Check for context cancellation
 		select {
-		case <-c.Context.Done():
-			return c.Context.Err()
+		case <-ctx.Done():
+			return ctx.Err()
 		default:
 		}
 
@@ -144,7 +146,7 @@ func Upload(c *cli.Context, uploader Uploader, log logger.Logger) error {
 			uploadKey = compressedKey
 		}
 
-		eligible, err := fileUploadEligible(c.Context, uploader, uploadKey, info, shouldCompress, log)
+		eligible, err := fileUploadEligible(ctx, uploader, uploadKey, info, shouldCompress, log)
 		if err != nil {
 			log.Error("Error checking file eligibility", "file", path, "error", err)
 			return err
@@ -186,7 +188,7 @@ func Upload(c *cli.Context, uploader Uploader, log logger.Logger) error {
 			reader = withProgress(reader, bar)
 		}
 
-		err = uploader.Upload(c.Context, uploadKey, reader, uploadSize)
+		err = uploader.Upload(ctx, uploadKey, reader, uploadSize)
 		if err != nil {
 			log.Error("Failed to upload file", "file", path, "error", err)
 			return err
@@ -276,7 +278,9 @@ func Prune(c *cli.Context, uploader Uploader, log logger.Logger) error {
 	out := outputWriter(c)
 	cutoff := time.Now().Add(-age)
 
-	keys, err := uploader.List(c.Context, prefix)
+	ctx := c.Context
+
+	keys, err := uploader.List(ctx, prefix)
 	if err != nil {
 		log.Error("Failed to list files", "prefix", prefix, "error", err)
 		return err
@@ -286,7 +290,7 @@ func Prune(c *cli.Context, uploader Uploader, log logger.Logger) error {
 	skipped := 0
 
 	for _, key := range keys {
-		if err := c.Context.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
 
@@ -295,7 +299,7 @@ func Prune(c *cli.Context, uploader Uploader, log logger.Logger) error {
 			continue
 		}
 
-		info, err := uploader.GetFileInfo(c.Context, key)
+		info, err := uploader.GetFileInfo(ctx, key)
 		if err != nil {
 			log.Error("Failed to get file info", "key", key, "error", err)
 			failures = append(failures, fmt.Errorf("%s: %w", key, err))
@@ -312,7 +316,7 @@ func Prune(c *cli.Context, uploader Uploader, log logger.Logger) error {
 			continue
 		}
 
-		if err := uploader.Delete(c.Context, key); err != nil {
+		if err := uploader.Delete(ctx, key); err != nil {
 			log.Error("Failed to delete file", "key", key, "error", err)
 			failures = append(failures, fmt.Errorf("%s: %w", key, err))
 			continue
