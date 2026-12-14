@@ -26,29 +26,13 @@ func NewB2S3Uploader(region, bucket string, log logger.Logger) (*B2S3Uploader, e
 		return nil, fmt.Errorf("Backblaze B2 credentials not found in environment variables")
 	}
 
-	// Use provided region, or AWS_REGION env var, or default to us-west-002
-	if region == "" {
-		region = os.Getenv("AWS_REGION")
-		if region == "" {
-			region = "us-west-002"
-		}
-	}
+	region = b2s3Region(region)
+	endpoint := fmt.Sprintf("https://s3.%s.backblazeb2.com", region)
 
-	customEndpoint := fmt.Sprintf("https://s3.%s.backblazeb2.com", region)
-
-	cfg, err := config.LoadDefaultConfig(context.Background(),
-		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
-			keyID, appKey, "",
-		)),
-	)
+	client, err := newB2S3Client(context.Background(), region, endpoint, keyID, appKey)
 	if err != nil {
 		return nil, err
 	}
-
-	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
-		o.BaseEndpoint = aws.String(customEndpoint)
-		o.UsePathStyle = true
-	})
 
 	uploader := &B2S3Uploader{
 		S3CompatibleUploader: NewS3CompatibleUploader(
@@ -67,6 +51,38 @@ func NewB2S3Uploader(region, bucket string, log logger.Logger) (*B2S3Uploader, e
 		"bucket", bucket)
 
 	return uploader, nil
+}
+
+// b2s3Region picks the region from the --region flag, then B2_REGION, then
+// AWS_REGION (still honored for existing setups), then defaults to
+// us-west-002.
+func b2s3Region(flagRegion string) string {
+	for _, region := range []string{flagRegion, os.Getenv("B2_REGION"), os.Getenv("AWS_REGION")} {
+		if region != "" {
+			return region
+		}
+	}
+
+	return "us-west-002"
+}
+
+func newB2S3Client(ctx context.Context, region, endpoint, keyID, appKey string, optFns ...func(*s3.Options)) (*s3.Client, error) {
+	// The region must reach the SDK as well as the endpoint URL: requests are
+	// signed with it, and without one every request fails.
+	cfg, err := config.LoadDefaultConfig(ctx,
+		config.WithRegion(region),
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(keyID, appKey, "")),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	endpointOptions := func(o *s3.Options) {
+		o.BaseEndpoint = aws.String(endpoint)
+		o.UsePathStyle = true
+	}
+
+	return s3.NewFromConfig(cfg, append([]func(*s3.Options){endpointOptions}, optFns...)...), nil
 }
 
 func (u *B2S3Uploader) Upload(ctx context.Context, key string, reader io.Reader, size int64) error {
