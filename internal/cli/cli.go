@@ -120,6 +120,10 @@ func newDownloadCommand() *cli.Command {
 				Aliases: []string{"o"},
 				Usage:   "Output file name",
 			},
+			&cli.BoolFlag{
+				Name:  "non-interactive",
+				Usage: "Run in non-interactive mode (no progress bars)",
+			},
 		},
 		Action: func(c *cli.Context) error {
 			log, err := initLogger(c)
@@ -140,8 +144,7 @@ func newDownloadCommand() *cli.Command {
 				if errors.As(err, &userErr) {
 					return cli.Exit(userErr.Message, 1)
 				}
-				// For unexpected errors, show a generic message
-				return cli.Exit("An unexpected error occurred while downloading the file", 1)
+				return cli.Exit(fmt.Sprintf("Download failed: %v", err), 1)
 			}
 			return nil
 		},
