@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -69,20 +70,9 @@ func NewSFTPUploader(host string, port int, username, basePath string, log logge
 		return nil, fmt.Errorf("failed to create SFTP client: %w", err)
 	}
 
-	// Create base directory if it doesn't exist
-	if err := sftpClient.MkdirAll(basePath); err != nil {
-		cleanupErr := errors.Join(sftpClient.Close(), sshClient.Close())
-		if cleanupErr != nil {
-			return nil, errors.Join(fmt.Errorf("failed to create base directory: %w", err), cleanupErr)
-		}
-		return nil, fmt.Errorf("failed to create base directory: %w", err)
-	}
-
-	uploader := &SFTPUploader{
-		client:    sftpClient,
-		sshClient: sshClient,
-		basePath:  basePath,
-		log:       log,
+	uploader, err := newSFTPUploader(sftpClient, sshClient, basePath, log)
+	if err != nil {
+		return nil, errors.Join(err, sftpClient.Close(), sshClient.Close())
 	}
 
 	log.Info("Initialized storage provider",
@@ -90,9 +80,26 @@ func NewSFTPUploader(host string, port int, username, basePath string, log logge
 		"host", host,
 		"port", port,
 		"username", username,
-		"basePath", basePath)
+		"basePath", uploader.basePath)
 
 	return uploader, nil
+}
+
+// newSFTPUploader wraps an already-connected SFTP client. sshClient may be nil
+// when the SFTP client was created over some other transport.
+func newSFTPUploader(client *sftp.Client, sshClient *ssh.Client, basePath string, log logger.Logger) (*SFTPUploader, error) {
+	basePath = path.Clean(filepath.ToSlash(basePath))
+
+	if err := client.MkdirAll(basePath); err != nil {
+		return nil, fmt.Errorf("failed to create base directory: %w", err)
+	}
+
+	return &SFTPUploader{
+		client:    client,
+		sshClient: sshClient,
+		basePath:  basePath,
+		log:       log,
+	}, nil
 }
 
 func (u *SFTPUploader) Upload(ctx context.Context, key string, reader io.Reader, size int64) error {
@@ -100,8 +107,8 @@ func (u *SFTPUploader) Upload(ctx context.Context, key string, reader io.Reader,
 		return err
 	}
 
-	fullPath := filepath.Join(u.basePath, key)
-	dir := filepath.Dir(fullPath)
+	fullPath := u.remotePath(key)
+	dir := path.Dir(fullPath)
 
 	// Ensure directory exists
 	if err := u.client.MkdirAll(dir); err != nil {
@@ -125,7 +132,7 @@ func (u *SFTPUploader) Download(ctx context.Context, key string, writer io.Write
 		return err
 	}
 
-	fullPath := filepath.Join(u.basePath, key)
+	fullPath := u.remotePath(key)
 
 	srcFile, err := u.client.Open(fullPath)
 	if err != nil {
@@ -171,7 +178,7 @@ func (u *SFTPUploader) List(ctx context.Context, prefix string) ([]string, error
 		return nil, err
 	}
 
-	searchPath := filepath.Join(u.basePath, prefix)
+	searchPath := u.remotePath(prefix)
 	var keys []string
 
 	walker := u.client.Walk(searchPath)
@@ -184,15 +191,11 @@ func (u *SFTPUploader) List(ctx context.Context, prefix string) ([]string, error
 			return nil, fmt.Errorf("error walking directory: %w", err)
 		}
 
-		path := walker.Path()
 		if walker.Stat().IsDir() {
 			continue
 		}
 
-		// Convert path to key by removing base path
-		key := strings.TrimPrefix(path, u.basePath)
-		key = strings.TrimPrefix(key, "/")
-		keys = append(keys, key)
+		keys = append(keys, u.keyFromPath(walker.Path()))
 	}
 
 	return keys, nil
@@ -203,7 +206,7 @@ func (u *SFTPUploader) Delete(ctx context.Context, key string) error {
 		return err
 	}
 
-	fullPath := filepath.Join(u.basePath, key)
+	fullPath := u.remotePath(key)
 	return u.client.Remove(fullPath)
 }
 
@@ -212,7 +215,7 @@ func (u *SFTPUploader) FileExists(ctx context.Context, key string) (bool, error)
 		return false, err
 	}
 
-	fullPath := filepath.Join(u.basePath, key)
+	fullPath := u.remotePath(key)
 	_, err := u.client.Stat(fullPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -228,7 +231,7 @@ func (u *SFTPUploader) GetFileInfo(ctx context.Context, key string) (*FileInfo, 
 		return nil, err
 	}
 
-	fullPath := filepath.Join(u.basePath, key)
+	fullPath := u.remotePath(key)
 	stat, err := u.client.Stat(fullPath)
 	if err != nil {
 		return nil, err
@@ -241,5 +244,28 @@ func (u *SFTPUploader) GetFileInfo(ctx context.Context, key string) (*FileInfo, 
 }
 
 func (u *SFTPUploader) Close() error {
-	return errors.Join(u.client.Close(), u.sshClient.Close())
+	err := u.client.Close()
+	if u.sshClient == nil {
+		return err
+	}
+
+	return errors.Join(err, u.sshClient.Close())
+}
+
+// remotePath maps a storage key to its path on the server. SFTP paths are
+// always slash-separated, so this uses path rather than filepath.
+func (u *SFTPUploader) remotePath(key string) string {
+	return path.Join(u.basePath, key)
+}
+
+// keyFromPath is the inverse of remotePath for paths returned by Walk.
+func (u *SFTPUploader) keyFromPath(fullPath string) string {
+	switch u.basePath {
+	case ".":
+		return fullPath
+	case "/":
+		return strings.TrimPrefix(fullPath, "/")
+	default:
+		return strings.TrimPrefix(fullPath, u.basePath+"/")
+	}
 }
