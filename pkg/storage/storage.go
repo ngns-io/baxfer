@@ -28,8 +28,10 @@ func isCompressedFile(filename string) bool {
 }
 
 // streamingZipCompress pipes zip compression directly to the returned reader,
-// avoiding buffering the entire archive in memory.
-func streamingZipCompress(file *os.File, filename string) io.Reader {
+// avoiding buffering the entire archive in memory. Callers must close the
+// returned reader if they stop reading early, or the compression goroutine
+// blocks forever.
+func streamingZipCompress(file *os.File, filename string) *io.PipeReader {
 	pr, pw := io.Pipe()
 
 	go func() {
@@ -152,7 +154,9 @@ func Upload(c *cli.Context, uploader Uploader, log logger.Logger) error {
 		var uploadSize int64
 
 		if shouldCompress {
-			reader = streamingZipCompress(file, path)
+			compressed := streamingZipCompress(file, path)
+			defer compressed.Close()
+			reader = compressed
 			uploadSize = -1 // Unknown compressed size
 		} else {
 			if compress && isCompressedFile(path) {
