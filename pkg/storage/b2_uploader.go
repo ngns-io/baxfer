@@ -2,10 +2,10 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/Backblaze/blazer/b2"
@@ -13,47 +13,52 @@ import (
 )
 
 type B2Uploader struct {
-	client *b2.Client
-	bucket string
+	bucket *b2.Bucket
 	log    logger.Logger
 }
 
-func NewB2Uploader(bucket string, log logger.Logger) (*B2Uploader, error) {
+func NewB2Uploader(bucketName string, log logger.Logger) (*B2Uploader, error) {
+	keyID := os.Getenv("B2_KEY_ID")
+	appKey := os.Getenv("B2_APP_KEY")
+
+	if keyID == "" || appKey == "" {
+		return nil, errors.New("missing B2 credentials: set B2_KEY_ID and B2_APP_KEY")
+	}
+
 	ctx := context.Background()
-	client, err := b2.NewClient(ctx, os.Getenv("B2_KEY_ID"), os.Getenv("B2_APP_KEY"))
+
+	client, err := b2.NewClient(ctx, keyID, appKey)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to authorize with Backblaze B2: %w", err)
 	}
 
-	uploader := &B2Uploader{
-		client: client,
-		bucket: bucket,
-		log:    log,
+	// Looking up a bucket is a network round trip, so do it once here rather
+	// than in every operation.
+	bucket, err := client.Bucket(ctx, bucketName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open B2 bucket %s: %w", bucketName, err)
 	}
 
-	// Log the provider initialization
 	log.Info("Initialized storage provider",
 		"provider", "Backblaze B2",
-		"bucket", bucket)
+		"bucket", bucketName)
 
-	return uploader, nil
+	return &B2Uploader{
+		bucket: bucket,
+		log:    log,
+	}, nil
 }
 
 func (u *B2Uploader) Upload(ctx context.Context, key string, reader io.Reader, size int64) error {
-	bucket, err := u.client.Bucket(ctx, u.bucket)
-	if err != nil {
-		return err
-	}
-
 	openWriter := func(writeCtx context.Context) io.WriteCloser {
-		w := bucket.Object(key).NewWriter(writeCtx)
+		w := u.bucket.Object(key).NewWriter(writeCtx)
 		w.ConcurrentUploads = 5
 
 		return w
 	}
 
 	if err := writeAndCommit(ctx, openWriter, reader); err != nil {
-		u.cancelUnfinishedUploads(ctx, bucket, key)
+		u.cancelUnfinishedUploads(ctx, key)
 
 		return fmt.Errorf("failed to upload %s: %w", key, err)
 	}
@@ -88,11 +93,11 @@ func writeAndCommit(ctx context.Context, open func(context.Context) io.WriteClos
 // cancelUnfinishedUploads removes the parts of an abandoned large-file upload
 // for key, which B2 would otherwise keep (and bill for) indefinitely. It runs
 // even if ctx was canceled, and failures are only logged.
-func (u *B2Uploader) cancelUnfinishedUploads(ctx context.Context, bucket *b2.Bucket, key string) {
+func (u *B2Uploader) cancelUnfinishedUploads(ctx context.Context, key string) {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 
-	unfinished := bucket.List(cleanupCtx, b2.ListUnfinished(), b2.ListPrefix(key))
+	unfinished := u.bucket.List(cleanupCtx, b2.ListUnfinished(), b2.ListPrefix(key))
 	for unfinished.Next() {
 		object := unfinished.Object()
 		if object.Name() != key {
@@ -110,75 +115,53 @@ func (u *B2Uploader) cancelUnfinishedUploads(ctx context.Context, bucket *b2.Buc
 }
 
 func (u *B2Uploader) Download(ctx context.Context, key string, writer io.Writer) error {
-	b, err := u.client.Bucket(ctx, u.bucket)
-	if err != nil {
+	reader := u.bucket.Object(key).NewReader(ctx)
+	defer reader.Close()
+
+	if _, err := io.Copy(writer, reader); err != nil {
+		if b2.IsNotExist(err) {
+			return &UserError{
+				Message: fmt.Sprintf("File not found: %s", key),
+				Cause:   err,
+			}
+		}
+
 		return formatDownloadError("b2", key, err)
 	}
 
-	r := b.Object(key).NewReader(ctx)
-	defer r.Close()
-
-	// B2 reader automatically handles concurrent downloads
-	_, err = io.Copy(writer, r)
-	if err != nil {
-		return &UserError{
-			Message: fmt.Sprintf("Error reading file content: %s", key),
-			Cause:   err,
-		}
-	}
 	return nil
 }
 
 func (u *B2Uploader) List(ctx context.Context, prefix string) ([]string, error) {
-	b, err := u.client.Bucket(ctx, u.bucket)
-	if err != nil {
-		return nil, err
+	var keys []string
+
+	objects := u.bucket.List(ctx, b2.ListPrefix(prefix))
+	for objects.Next() {
+		keys = append(keys, objects.Object().Name())
 	}
 
-	var keys []string
-	iter := b.List(ctx, b2.ListPrefix(prefix))
-	for iter.Next() {
-		keys = append(keys, iter.Object().Name())
-	}
-	return keys, iter.Err()
+	return keys, objects.Err()
 }
 
 func (u *B2Uploader) Delete(ctx context.Context, key string) error {
-	b, err := u.client.Bucket(ctx, u.bucket)
-	if err != nil {
-		return err
-	}
-
-	obj := b.Object(key)
-	return obj.Delete(ctx)
+	return u.bucket.Object(key).Delete(ctx)
 }
 
 func (u *B2Uploader) FileExists(ctx context.Context, key string) (bool, error) {
-	b, err := u.client.Bucket(ctx, u.bucket)
-	if err != nil {
-		return false, err
+	_, err := u.bucket.Object(key).Attrs(ctx)
+	if err == nil {
+		return true, nil
 	}
 
-	obj := b.Object(key)
-	_, err = obj.Attrs(ctx)
-	if err != nil {
-		// Check for 404 status in error message
-		if strings.Contains(err.Error(), "404") {
-			return false, nil
-		}
-		return false, err
+	if b2.IsNotExist(err) {
+		return false, nil
 	}
-	return true, nil
+
+	return false, err
 }
 
 func (u *B2Uploader) GetFileInfo(ctx context.Context, key string) (*FileInfo, error) {
-	b, err := u.client.Bucket(ctx, u.bucket)
-	if err != nil {
-		return nil, err
-	}
-
-	obj := b.Object(key)
-	attrs, err := obj.Attrs(ctx)
+	attrs, err := u.bucket.Object(key).Attrs(ctx)
 	if err != nil {
 		return nil, err
 	}
