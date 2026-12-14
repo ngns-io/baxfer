@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/Backblaze/blazer/b2"
 	"github.com/ngns-io/baxfer/pkg/logger"
@@ -14,6 +15,7 @@ import (
 type B2Uploader struct {
 	client *b2.Client
 	bucket string
+	log    logger.Logger
 }
 
 func NewB2Uploader(bucket string, log logger.Logger) (*B2Uploader, error) {
@@ -26,6 +28,7 @@ func NewB2Uploader(bucket string, log logger.Logger) (*B2Uploader, error) {
 	uploader := &B2Uploader{
 		client: client,
 		bucket: bucket,
+		log:    log,
 	}
 
 	// Log the provider initialization
@@ -36,22 +39,74 @@ func NewB2Uploader(bucket string, log logger.Logger) (*B2Uploader, error) {
 	return uploader, nil
 }
 
-func (u *B2Uploader) Upload(ctx context.Context, key string, reader io.Reader, size int64) (err error) {
-	b, err := u.client.Bucket(ctx, u.bucket)
+func (u *B2Uploader) Upload(ctx context.Context, key string, reader io.Reader, size int64) error {
+	bucket, err := u.client.Bucket(ctx, u.bucket)
 	if err != nil {
 		return err
 	}
 
-	w := b.Object(key).NewWriter(ctx)
-	w.ConcurrentUploads = 5 // Number of concurrent upload threads
-	defer func() {
-		if closeErr := w.Close(); closeErr != nil && err == nil {
-			err = fmt.Errorf("failed to close writer: %w", closeErr)
-		}
-	}()
+	openWriter := func(writeCtx context.Context) io.WriteCloser {
+		w := bucket.Object(key).NewWriter(writeCtx)
+		w.ConcurrentUploads = 5
 
-	_, err = io.Copy(w, reader)
-	return err
+		return w
+	}
+
+	if err := writeAndCommit(ctx, openWriter, reader); err != nil {
+		u.cancelUnfinishedUploads(ctx, bucket, key)
+
+		return fmt.Errorf("failed to upload %s: %w", key, err)
+	}
+
+	return nil
+}
+
+// writeAndCommit copies reader into a writer and commits it by closing it.
+// Blazer's Writer.Close saves whatever has been written so far unless the
+// writer's context is already cancelled, so after a failed copy the context
+// is cancelled first: a partial upload must never be saved as the backup.
+func writeAndCommit(ctx context.Context, open func(context.Context) io.WriteCloser, reader io.Reader) error {
+	writeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	w := open(writeCtx)
+
+	_, copyErr := io.Copy(w, reader)
+	if copyErr != nil {
+		cancel()
+	}
+
+	closeErr := w.Close()
+
+	if copyErr != nil {
+		return copyErr
+	}
+
+	return closeErr
+}
+
+// cancelUnfinishedUploads removes the parts of an abandoned large-file upload
+// for key, which B2 would otherwise keep (and bill for) indefinitely. It runs
+// even if ctx was cancelled, and failures are only logged.
+func (u *B2Uploader) cancelUnfinishedUploads(ctx context.Context, bucket *b2.Bucket, key string) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+
+	unfinished := bucket.List(cleanupCtx, b2.ListUnfinished(), b2.ListPrefix(key))
+	for unfinished.Next() {
+		object := unfinished.Object()
+		if object.Name() != key {
+			continue
+		}
+
+		if err := object.Cancel(cleanupCtx); err != nil {
+			u.log.Warn("Failed to cancel unfinished B2 upload", "key", key, "error", err)
+		}
+	}
+
+	if err := unfinished.Err(); err != nil {
+		u.log.Warn("Failed to list unfinished B2 uploads", "key", key, "error", err)
+	}
 }
 
 func (u *B2Uploader) Download(ctx context.Context, key string, writer io.Writer) error {
