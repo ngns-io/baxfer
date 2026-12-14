@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/ngns-io/baxfer/pkg/logger"
@@ -87,6 +88,7 @@ func newUploadCommand() *cli.Command {
 			if err != nil {
 				return cli.Exit(err.Error(), 1)
 			}
+			defer closeUploader(uploader, log)
 			return storage.Upload(c, uploader, log)
 		},
 	}
@@ -139,6 +141,7 @@ func newDownloadCommand() *cli.Command {
 			if err != nil {
 				return cli.Exit(err.Error(), 1)
 			}
+			defer closeUploader(uploader, log)
 
 			err = storage.Download(c, uploader, log)
 			if err != nil {
@@ -219,6 +222,7 @@ func newPruneCommand() *cli.Command {
 			if err != nil {
 				return cli.Exit(err.Error(), 1)
 			}
+			defer closeUploader(uploader, log)
 			return storage.Prune(c, uploader, log)
 		},
 	}
@@ -326,6 +330,19 @@ func flagContext(c *cli.Context, name string) *cli.Context {
 	}
 
 	return c
+}
+
+// closeUploader releases the provider's connection, for providers that hold
+// one open (SFTP).
+func closeUploader(uploader storage.Uploader, log logger.Logger) {
+	closer, ok := uploader.(io.Closer)
+	if !ok {
+		return
+	}
+
+	if err := closer.Close(); err != nil {
+		log.Warn("Failed to close storage provider connection", "error", err)
+	}
 }
 
 func getUploader(c *cli.Context, log logger.Logger) (storage.Uploader, error) {
