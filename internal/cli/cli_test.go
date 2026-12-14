@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ngns-io/baxfer/pkg/logger"
+	"github.com/ngns-io/baxfer/pkg/storage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
@@ -206,3 +207,31 @@ func TestLoggingFlags_AfterTheSubcommandWinsWhenGivenTwice(t *testing.T) {
 	assert.Equal(t, "after.log", logConfig.Filename)
 	assert.Equal(t, 20, logConfig.MaxSize)
 }
+
+type closingUploader struct {
+	storage.Uploader
+	closed bool
+}
+
+func (u *closingUploader) Close() error {
+	u.closed = true
+
+	return nil
+}
+
+func TestCloseUploader_ClosesProvidersThatHoldAConnection(t *testing.T) {
+	uploader := &closingUploader{}
+
+	closeUploader(uploader, nopLogger{})
+
+	assert.True(t, uploader.closed)
+}
+
+type nopLogger struct{}
+
+func (nopLogger) Info(string, ...interface{})  {}
+func (nopLogger) Error(string, ...interface{}) {}
+func (nopLogger) Warn(string, ...interface{})  {}
+func (nopLogger) Debug(string, ...interface{}) {}
+func (nopLogger) Fatal(string, ...interface{}) {}
+func (nopLogger) Close() error                 { return nil }
