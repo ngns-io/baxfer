@@ -3,6 +3,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,6 +50,36 @@ func TestUploadCommand(t *testing.T) {
 
 	sftpHostFlag := findFlag(uploadCmd.Flags, "sftp-host").(*cli.StringFlag)
 	assert.Contains(t, sftpHostFlag.EnvVars, "SFTP_HOST")
+}
+
+func TestPruneCommand(t *testing.T) {
+	app := NewApp()
+	pruneCmd := findCommand(app.Commands, "prune")
+	assert.NotNil(t, pruneCmd)
+
+	for _, name := range []string{"provider", "bucket", "keyprefix", "backupext", "age", "dry-run"} {
+		assert.NotNil(t, findFlag(pruneCmd.Flags, name), "Flag %s should exist", name)
+	}
+
+	backupExtFlag := findFlag(pruneCmd.Flags, "backupext").(*cli.StringFlag)
+	assert.Equal(t, ".bak", backupExtFlag.Value)
+}
+
+func TestPruneCommand_RejectsNonPositiveAgeBeforeConnecting(t *testing.T) {
+	for _, age := range []string{"0s", "-1h"} {
+		t.Run(age, func(t *testing.T) {
+			app := NewApp()
+			exitCode := -1
+			cli.OsExiter = func(code int) { exitCode = code }
+			t.Cleanup(func() { cli.OsExiter = os.Exit })
+
+			args := []string{"baxfer", "prune", "--provider", "unsupported", "--age", age, "--logfile", filepath.Join(t.TempDir(), "baxfer.log")}
+			err := app.Run(args)
+
+			assert.ErrorContains(t, err, "--age must be a positive duration")
+			assert.Equal(t, 1, exitCode)
+		})
+	}
 }
 
 func TestProviderFlags(t *testing.T) {

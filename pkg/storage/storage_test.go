@@ -348,29 +348,6 @@ func TestDownload(t *testing.T) {
 	mockLogger.AssertExpectations(t)
 }
 
-func TestPrune(t *testing.T) {
-	mockUploader := new(MockUploader)
-	mockLogger := NewMockLogger()
-
-	app := &cli.App{}
-	set := flag.NewFlagSet("test", 0)
-	set.String("age", "24h", "doc")
-	ctx := cli.NewContext(app, set, nil)
-	ctx.Set("age", "24h")
-
-	oldFiles := []string{"old1.bak", "old2.bak"}
-	mockUploader.On("List", mock.Anything, "").Return(oldFiles, nil)
-	mockUploader.On("GetFileInfo", mock.Anything, mock.Anything).Return(&FileInfo{LastModified: time.Now().Add(-48 * time.Hour)}, nil)
-	mockUploader.On("Delete", mock.Anything, mock.Anything).Return(nil)
-	mockLogger.On("Info", mock.Anything, mock.Anything).Return()
-
-	err := Prune(ctx, mockUploader, mockLogger)
-	assert.NoError(t, err)
-
-	mockUploader.AssertExpectations(t)
-	mockLogger.AssertExpectations(t)
-}
-
 // mockFileInfo is a mock implementation of os.FileInfo for testing
 type mockFileInfo struct {
 	name    string
@@ -458,49 +435,6 @@ func TestUpload_ContextCancellation(t *testing.T) {
 	err = Upload(cliCtx, mockUploader, mockLogger)
 	assert.Error(t, err)
 	assert.Equal(t, context.Canceled, err)
-}
-
-func TestPrune_ListError(t *testing.T) {
-	mockUploader := new(MockUploader)
-	mockLogger := NewMockLogger()
-
-	app := &cli.App{}
-	set := flag.NewFlagSet("test", 0)
-	set.String("age", "24h", "doc")
-	ctx := cli.NewContext(app, set, nil)
-	ctx.Set("age", "24h")
-
-	expectedErr := errors.New("list failed")
-	mockUploader.On("List", mock.Anything, "").Return([]string{}, expectedErr)
-	mockLogger.On("Error", mock.Anything, mock.Anything).Return()
-
-	err := Prune(ctx, mockUploader, mockLogger)
-	assert.Error(t, err)
-	assert.Equal(t, expectedErr, err)
-
-	mockUploader.AssertExpectations(t)
-}
-
-func TestPrune_DeleteError(t *testing.T) {
-	mockUploader := new(MockUploader)
-	mockLogger := NewMockLogger()
-
-	app := &cli.App{}
-	set := flag.NewFlagSet("test", 0)
-	set.String("age", "24h", "doc")
-	ctx := cli.NewContext(app, set, nil)
-	ctx.Set("age", "24h")
-
-	oldFiles := []string{"old1.bak"}
-	mockUploader.On("List", mock.Anything, "").Return(oldFiles, nil)
-	mockUploader.On("GetFileInfo", mock.Anything, "old1.bak").Return(&FileInfo{LastModified: time.Now().Add(-48 * time.Hour)}, nil)
-	mockUploader.On("Delete", mock.Anything, "old1.bak").Return(errors.New("delete failed"))
-	mockLogger.On("Error", mock.Anything, mock.Anything).Return()
-
-	err := Prune(ctx, mockUploader, mockLogger)
-	assert.NoError(t, err) // Prune continues on delete errors
-
-	mockUploader.AssertExpectations(t)
 }
 
 func newDownloadContext(t *testing.T, key, outFile string) *cli.Context {

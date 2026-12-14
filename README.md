@@ -125,8 +125,21 @@ Options:
 - `--provider`, `-p`: Storage provider (s3, b2, b2s3, r2, or sftp) [default: "s3"]
 - `--region`, `-r`: AWS region (for S3 and b2s3 only) [default: "us-east-1" for s3 and "us-west-002" for b2s3]
 - `--bucket`, `-b`: Storage bucket name (required for s3, b2, b2s3, r2; not used for sftp)
-- `--keyprefix`, `-k`: Prefix for storage keys
-- `--age`, `-a`: Age of files to prune (e.g., 720h for 30 days) **[required]**
+- `--keyprefix`, `-k`: Folder prefix of the keys to prune. `db` matches `db/...` but not `dbarchive/...`
+- `--backupext`, `-x`: File extension of the backups to prune [default: ".bak"]
+- `--age`, `-a`: Age of files to prune, as a positive duration (e.g., 720h for 30 days) **[required]**
+- `--dry-run`: List the files that would be deleted without deleting them
+
+Prune only deletes files that end in `--backupext`, plus the `.zip` files that `--compress` creates from them. Any other files under the prefix are left alone. If you upload with a non-default `--backupext`, pass the same value to `prune`, or prune will not delete those backups.
+
+If any file can't be checked or deleted, prune keeps going with the rest and then exits with an error.
+
+Example — preview, then prune, backups older than 30 days:
+
+```bash
+baxfer prune --bucket my-bucket --keyprefix db --age 720h --dry-run
+baxfer prune --bucket my-bucket --keyprefix db --age 720h
+```
 
 SFTP-specific options:
 - `--sftp-host`: SFTP server hostname (env: SFTP_HOST)
