@@ -3,8 +3,11 @@ package storage
 import (
 	"archive/zip"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -249,38 +252,103 @@ func discardTempFile(path string, log logger.Logger) {
 }
 
 func Prune(c *cli.Context, uploader Uploader, log logger.Logger) error {
-	prefix := c.String("keyprefix")
 	age := c.Duration("age")
-	if age == 0 {
-		return cli.Exit("No age specified for pruning", 1)
+	if age <= 0 {
+		return cli.Exit("Prune age must be a positive duration (e.g., 720h for 30 days)", 1)
 	}
 
+	backupExt := c.String("backupext")
+	if backupExt == "" {
+		return cli.Exit("Backup extension must not be empty", 1)
+	}
+
+	prefix := normalizePrefix(c.String("keyprefix"))
+	dryRun := c.Bool("dry-run")
+	out := outputWriter(c)
 	cutoff := time.Now().Add(-age)
 
-	files, err := uploader.List(c.Context, prefix)
+	keys, err := uploader.List(c.Context, prefix)
 	if err != nil {
-		log.Error("Failed to list files", "error", err)
+		log.Error("Failed to list files", "prefix", prefix, "error", err)
 		return err
 	}
 
-	for _, key := range files {
-		info, err := uploader.GetFileInfo(c.Context, key)
-		if err != nil {
-			log.Error("Failed to get file info", "key", key, "error", err)
+	var failures []error
+	skipped := 0
+
+	for _, key := range keys {
+		if err := c.Context.Err(); err != nil {
+			return err
+		}
+
+		if !isBackupKey(key, backupExt) {
+			skipped++
 			continue
 		}
 
-		if info.LastModified.Before(cutoff) {
-			err = uploader.Delete(c.Context, key)
-			if err != nil {
-				log.Error("Failed to delete file", "key", key, "error", err)
-			} else {
-				log.Info("Deleted old file", "key", key)
-			}
+		info, err := uploader.GetFileInfo(c.Context, key)
+		if err != nil {
+			log.Error("Failed to get file info", "key", key, "error", err)
+			failures = append(failures, fmt.Errorf("%s: %w", key, err))
+			continue
 		}
+
+		if !info.LastModified.Before(cutoff) {
+			continue
+		}
+
+		if dryRun {
+			fmt.Fprintf(out, "Would delete %s\n", key)
+			log.Info("Would delete old file (dry run)", "key", key)
+			continue
+		}
+
+		if err := uploader.Delete(c.Context, key); err != nil {
+			log.Error("Failed to delete file", "key", key, "error", err)
+			failures = append(failures, fmt.Errorf("%s: %w", key, err))
+			continue
+		}
+
+		log.Info("Deleted old file", "key", key)
+	}
+
+	if skipped > 0 {
+		log.Info("Skipped files without the backup extension", "count", skipped, "backupext", backupExt)
+	}
+
+	if len(failures) > 0 {
+		return fmt.Errorf("prune failed for %d file(s): %w", len(failures), errors.Join(failures...))
 	}
 
 	return nil
+}
+
+// normalizePrefix turns a --keyprefix value into the folder prefix that
+// constructKey puts in front of every uploaded key: slash-separated, with no
+// leading slash and one trailing slash, so "db" never matches "dbarchive/".
+func normalizePrefix(prefix string) string {
+	prefix = strings.TrimPrefix(path.Clean("/"+filepath.ToSlash(prefix)), "/")
+	if prefix == "" {
+		return ""
+	}
+
+	return prefix + "/"
+}
+
+// isBackupKey reports whether key is a backup that baxfer uploads: one with
+// the backup extension, or the .zip that --compress produces from it.
+func isBackupKey(key, backupExt string) bool {
+	ext := path.Ext(key)
+
+	return ext == backupExt || ext == ".zip"
+}
+
+func outputWriter(c *cli.Context) io.Writer {
+	if c.App != nil && c.App.Writer != nil {
+		return c.App.Writer
+	}
+
+	return os.Stdout
 }
 
 func fileUploadEligible(ctx context.Context, uploader Uploader, key string, info os.FileInfo, compressed bool, log logger.Logger) (bool, error) {

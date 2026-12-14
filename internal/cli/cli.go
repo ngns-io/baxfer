@@ -176,7 +176,13 @@ func newPruneCommand() *cli.Command {
 			&cli.StringFlag{
 				Name:    "keyprefix",
 				Aliases: []string{"k"},
-				Usage:   "Prefix for storage keys",
+				Usage:   "Folder prefix of the keys to prune",
+			},
+			&cli.StringFlag{
+				Name:    "backupext",
+				Aliases: []string{"x"},
+				Usage:   "File extension of the backups to prune (their compressed .zip form is pruned too)",
+				Value:   ".bak",
 			},
 			&cli.DurationFlag{
 				Name:     "age",
@@ -184,6 +190,17 @@ func newPruneCommand() *cli.Command {
 				Usage:    "Age of files to prune (e.g., 720h for 30 days)",
 				Required: true,
 			},
+			&cli.BoolFlag{
+				Name:  "dry-run",
+				Usage: "List the files that would be deleted without deleting them",
+			},
+		},
+		Before: func(c *cli.Context) error {
+			if c.Duration("age") <= 0 {
+				return cli.Exit("--age must be a positive duration (e.g., 720h for 30 days)", 1)
+			}
+
+			return nil
 		},
 		Action: func(c *cli.Context) error {
 			log, err := initLogger(c)
