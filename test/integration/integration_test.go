@@ -42,9 +42,9 @@ func getProviderConfigs() []providerConfig {
 		{
 			name: "B2S3",
 			uploader: func(log logger.Logger) (storage.Uploader, error) {
-				return storage.NewB2S3Uploader(os.Getenv("AWS_REGION"), os.Getenv("B2_BUCKET"), log)
+				return storage.NewB2S3Uploader("", os.Getenv("B2_BUCKET"), log)
 			},
-			requiredEnvVars: []string{"AWS_REGION", "B2_BUCKET", "B2_KEY_ID", "B2_APP_KEY"},
+			requiredEnvVars: []string{"B2_BUCKET", "B2_KEY_ID", "B2_APP_KEY"},
 		},
 		{
 			name: "R2",
