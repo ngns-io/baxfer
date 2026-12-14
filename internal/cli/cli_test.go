@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ngns-io/baxfer/pkg/logger"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
 )
 
@@ -150,4 +152,57 @@ func TestDownloadCommand_ShowsTheUnderlyingError(t *testing.T) {
 
 	assert.Equal(t, 1, exitCode)
 	assert.ErrorContains(t, err, missingDir)
+}
+
+func captureLoggingConfig(t *testing.T, args ...string) (logger.LogConfig, bool) {
+	t.Helper()
+
+	var logConfig logger.LogConfig
+	var quiet bool
+
+	app := NewApp()
+	findCommand(app.Commands, "upload").Action = func(c *cli.Context) error {
+		logConfig, quiet = loggingConfig(c)
+
+		return nil
+	}
+
+	_, err := runApp(t, app, args...)
+	require.NoError(t, err)
+
+	return logConfig, quiet
+}
+
+func TestLoggingFlags_DefaultsWhenNotGiven(t *testing.T) {
+	logConfig, quiet := captureLoggingConfig(t, "upload", "dir")
+
+	assert.Equal(t, logger.LogConfig{Filename: "baxfer.log", MaxSize: 10, MaxAge: 30, MaxBackups: 5, Compress: true}, logConfig)
+	assert.False(t, quiet)
+}
+
+func TestLoggingFlags_WorkBeforeTheSubcommand(t *testing.T) {
+	logConfig, quiet := captureLoggingConfig(t,
+		"--logfile", "before.log", "--log-max-size", "20", "--log-compress=false", "--log-clear", "--quiet",
+		"upload", "dir")
+
+	assert.Equal(t, logger.LogConfig{Filename: "before.log", MaxSize: 20, MaxAge: 30, MaxBackups: 5, Compress: false, ClearOnStart: true}, logConfig)
+	assert.True(t, quiet)
+}
+
+func TestLoggingFlags_WorkAfterTheSubcommand(t *testing.T) {
+	logConfig, quiet := captureLoggingConfig(t,
+		"upload", "--logfile", "after.log", "--log-max-age", "7", "-q", "dir")
+
+	assert.Equal(t, "after.log", logConfig.Filename)
+	assert.Equal(t, 7, logConfig.MaxAge)
+	assert.True(t, quiet)
+}
+
+func TestLoggingFlags_AfterTheSubcommandWinsWhenGivenTwice(t *testing.T) {
+	logConfig, _ := captureLoggingConfig(t,
+		"--logfile", "before.log", "--log-max-size", "20",
+		"upload", "--logfile", "after.log", "dir")
+
+	assert.Equal(t, "after.log", logConfig.Filename)
+	assert.Equal(t, 20, logConfig.MaxSize)
 }

@@ -20,6 +20,9 @@ func NewApp() *cli.App {
 		Compiled:  time.Now(),
 		Authors:   []*cli.Author{{Name: "Doug Evenhouse", Email: "doug@evenhouseconsulting.com"}},
 		Copyright: "(c) 2026 Evenhouse Consulting, Inc.",
+		// Logging flags are defined on the app and on every command, so they
+		// work before or after the subcommand; see loggingConfig.
+		Flags: loggingFlags(),
 		Commands: []*cli.Command{
 			newUploadCommand(),
 			newDownloadCommand(),
@@ -292,15 +295,37 @@ func loggingFlags() []cli.Flag {
 }
 
 func initLogger(c *cli.Context) (logger.Logger, error) {
+	logConfig, quiet := loggingConfig(c)
+
+	return logger.New(logConfig, quiet)
+}
+
+// loggingConfig reads the logging flags from wherever they were given. A
+// command context only sees its own copy of a flag (and its default), so each
+// flag is read from the closest context in which it was actually set.
+func loggingConfig(c *cli.Context) (logger.LogConfig, bool) {
 	logConfig := logger.LogConfig{
-		Filename:     c.String("logfile"),
-		MaxSize:      c.Int("log-max-size"),
-		MaxAge:       c.Int("log-max-age"),
-		MaxBackups:   c.Int("log-max-backups"),
-		Compress:     c.Bool("log-compress"),
-		ClearOnStart: c.Bool("log-clear"),
+		Filename:     flagContext(c, "logfile").String("logfile"),
+		MaxSize:      flagContext(c, "log-max-size").Int("log-max-size"),
+		MaxAge:       flagContext(c, "log-max-age").Int("log-max-age"),
+		MaxBackups:   flagContext(c, "log-max-backups").Int("log-max-backups"),
+		Compress:     flagContext(c, "log-compress").Bool("log-compress"),
+		ClearOnStart: flagContext(c, "log-clear").Bool("log-clear"),
 	}
-	return logger.New(logConfig, c.Bool("quiet"))
+
+	return logConfig, flagContext(c, "quiet").Bool("quiet")
+}
+
+// flagContext returns the closest context, starting with c, in which flag
+// name was set on the command line, or c if it was set nowhere.
+func flagContext(c *cli.Context, name string) *cli.Context {
+	for _, ctx := range c.Lineage() {
+		if ctx.IsSet(name) {
+			return ctx
+		}
+	}
+
+	return c
 }
 
 func getUploader(c *cli.Context, log logger.Logger) (storage.Uploader, error) {
