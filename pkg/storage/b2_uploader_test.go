@@ -59,3 +59,12 @@ func TestWriteAndCommit_SuccessfulReadSavesEverything(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "whole backup", *committed)
 }
+
+func TestNewB2Uploader_RequiresCredentials(t *testing.T) {
+	t.Setenv("B2_KEY_ID", "")
+	t.Setenv("B2_APP_KEY", "")
+
+	_, err := NewB2Uploader("bucket", nopLogger{})
+
+	assert.ErrorContains(t, err, "B2_KEY_ID")
+}
