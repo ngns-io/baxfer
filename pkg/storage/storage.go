@@ -83,6 +83,11 @@ func constructKey(rootDir, keyPrefix, path string) (string, error) {
 		return "", err
 	}
 
+	// When the root is the file itself, Rel returns "."; key it by its name.
+	if relPath == "." {
+		relPath = filepath.Base(path)
+	}
+
 	// Remove volume name if present (for Windows compatibility)
 	relPath = relPath[len(filepath.VolumeName(relPath)):]
 
