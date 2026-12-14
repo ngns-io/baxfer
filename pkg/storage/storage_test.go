@@ -503,3 +503,41 @@ func TestDownload_SuccessReplacesExistingFile(t *testing.T) {
 	assert.Equal(t, "fresh download", string(contents))
 	assertOnlyFiles(t, dir, "db.bak")
 }
+
+func newUploadContext(t *testing.T, args ...string) *cli.Context {
+	t.Helper()
+
+	set := flag.NewFlagSet("test", 0)
+	set.String("backupext", ".bak", "doc")
+	set.String("keyprefix", "", "doc")
+	set.Bool("compress", false, "doc")
+	set.Bool("non-interactive", true, "doc")
+	assert.NoError(t, set.Parse(args))
+
+	return cli.NewContext(&cli.App{}, set, nil)
+}
+
+func TestUpload_SingleFileRootIsKeyedByItsName(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "db.bak")
+	assert.NoError(t, os.WriteFile(file, []byte("test data"), 0o644))
+
+	expectedKeys := map[string]string{
+		"":        "db.bak",
+		"backups": "backups/db.bak",
+	}
+
+	for keyPrefix, expectedKey := range expectedKeys {
+		t.Run(expectedKey, func(t *testing.T) {
+			mockUploader := new(MockUploader)
+			mockLogger := NewMockLogger()
+			mockUploader.On("FileExists", mock.Anything, expectedKey).Return(false, nil)
+			mockUploader.On("Upload", mock.Anything, expectedKey, mock.Anything).Return(nil)
+			mockLogger.On("Info", mock.Anything, mock.Anything).Return()
+
+			err := Upload(newUploadContext(t, "--keyprefix", keyPrefix, file), mockUploader, mockLogger)
+
+			assert.NoError(t, err)
+			mockUploader.AssertExpectations(t)
+		})
+	}
+}
