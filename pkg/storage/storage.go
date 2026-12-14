@@ -183,7 +183,7 @@ func Upload(c *cli.Context, uploader Uploader, log logger.Logger) error {
 				uploadSize,
 				"Uploading "+filepath.Base(path),
 			)
-			reader = io.TeeReader(reader, bar)
+			reader = withProgress(reader, bar)
 		}
 
 		err = uploader.Upload(c.Context, uploadKey, reader, uploadSize)
@@ -404,4 +404,58 @@ func fileUploadEligible(ctx context.Context, uploader Uploader, key string, info
 	}
 
 	return false, nil
+}
+
+type readSeekerAt interface {
+	io.Reader
+	io.ReaderAt
+	io.Seeker
+}
+
+// withProgress reports the bytes read from reader to progress. When reader is
+// a file, the result keeps its ReadAt and Seek methods: the S3 upload manager
+// and blazer read such files part by part, but buffer every part in memory
+// (100 MB × (concurrency + 1) for S3) for a plain stream like io.TeeReader.
+func withProgress(reader io.Reader, progress io.Writer) io.Reader {
+	file, ok := reader.(readSeekerAt)
+	if !ok {
+		return io.TeeReader(reader, progress)
+	}
+
+	return &progressFile{file: file, progress: progress}
+}
+
+// progressFile is safe for concurrent ReadAt calls as long as the progress
+// writer is (progressbar's is).
+type progressFile struct {
+	file     readSeekerAt
+	progress io.Writer
+}
+
+func (p *progressFile) Read(b []byte) (int, error) {
+	n, err := p.file.Read(b)
+
+	return p.report(b, n, err)
+}
+
+func (p *progressFile) ReadAt(b []byte, offset int64) (int, error) {
+	n, err := p.file.ReadAt(b, offset)
+
+	return p.report(b, n, err)
+}
+
+func (p *progressFile) Seek(offset int64, whence int) (int64, error) {
+	return p.file.Seek(offset, whence)
+}
+
+// report mirrors io.TeeReader: a progress write error is returned in place
+// of the read's own error.
+func (p *progressFile) report(b []byte, n int, readErr error) (int, error) {
+	if n > 0 {
+		if _, err := p.progress.Write(b[:n]); err != nil {
+			return n, err
+		}
+	}
+
+	return n, readErr
 }
