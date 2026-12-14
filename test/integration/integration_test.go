@@ -65,6 +65,7 @@ func getProviderConfigs() []providerConfig {
 					port,
 					os.Getenv("SFTP_USER"),
 					os.Getenv("SFTP_PATH"),
+					storage.SFTPHostKeyPolicy{KnownHostsFile: os.Getenv("SFTP_KNOWN_HOSTS")},
 					log,
 				)
 			},

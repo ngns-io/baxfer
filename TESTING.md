@@ -79,6 +79,7 @@ export SFTP_PRIVATE_KEY=/path/to/private/key
 # or
 export SFTP_PASSWORD=your-password
 export SFTP_PORT=22  # optional, defaults to 22
+export SFTP_KNOWN_HOSTS=/path/to/known_hosts  # optional, defaults to ~/.ssh/known_hosts; must contain the server's host key
 
 go test -v ./test/integration
 ```

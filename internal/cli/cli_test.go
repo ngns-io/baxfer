@@ -41,6 +41,7 @@ func TestUploadCommand(t *testing.T) {
 		"provider", "region", "bucket", "keyprefix", "backupext",
 		"compress", "non-interactive",
 		"sftp-host", "sftp-port", "sftp-user", "sftp-path",
+		"sftp-known-hosts", "sftp-insecure-ignore-host-key",
 	}
 	for _, name := range flagNames {
 		flag := findFlag(uploadCmd.Flags, name)

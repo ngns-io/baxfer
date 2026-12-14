@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,7 +28,7 @@ type SFTPUploader struct {
 	log       logger.Logger
 }
 
-func NewSFTPUploader(host string, port int, username, basePath string, log logger.Logger) (*SFTPUploader, error) {
+func NewSFTPUploader(host string, port int, username, basePath string, hostKeys SFTPHostKeyPolicy, log logger.Logger) (*SFTPUploader, error) {
 	// Get authentication method from environment
 	var authMethod ssh.AuthMethod
 
@@ -56,12 +58,16 @@ func NewSFTPUploader(host string, port int, username, basePath string, log logge
 		Auth: []ssh.AuthMethod{
 			authMethod,
 		},
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // TODO: Consider implementing proper host key verification
-		Timeout:         30 * time.Second,
+		Timeout: 30 * time.Second,
 	}
 
-	// Connect to SSH server
-	sshClient, err := ssh.Dial("tcp", fmt.Sprintf("%s:%d", host, port), config)
+	address := net.JoinHostPort(host, strconv.Itoa(port))
+
+	if err := hostKeys.apply(config, address); err != nil {
+		return nil, err
+	}
+
+	sshClient, err := ssh.Dial("tcp", address, config)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to SSH server: %w", err)
 	}
