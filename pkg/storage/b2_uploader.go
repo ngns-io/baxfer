@@ -63,8 +63,8 @@ func (u *B2Uploader) Upload(ctx context.Context, key string, reader io.Reader, s
 
 // writeAndCommit copies reader into a writer and commits it by closing it.
 // Blazer's Writer.Close saves whatever has been written so far unless the
-// writer's context is already cancelled, so after a failed copy the context
-// is cancelled first: a partial upload must never be saved as the backup.
+// writer's context is already canceled, so after a failed copy the context
+// is canceled first: a partial upload must never be saved as the backup.
 func writeAndCommit(ctx context.Context, open func(context.Context) io.WriteCloser, reader io.Reader) error {
 	writeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -87,7 +87,7 @@ func writeAndCommit(ctx context.Context, open func(context.Context) io.WriteClos
 
 // cancelUnfinishedUploads removes the parts of an abandoned large-file upload
 // for key, which B2 would otherwise keep (and bill for) indefinitely. It runs
-// even if ctx was cancelled, and failures are only logged.
+// even if ctx was canceled, and failures are only logged.
 func (u *B2Uploader) cancelUnfinishedUploads(ctx context.Context, bucket *b2.Bucket, key string) {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()

@@ -175,7 +175,7 @@ func (u *SFTPUploader) removeIfExists(remotePath string) error {
 	return fmt.Errorf("failed to remove partial upload %s: %w", remotePath, err)
 }
 
-// contextReader stops a copy once ctx is cancelled; io.Copy itself never
+// contextReader stops a copy once ctx is canceled; io.Copy itself never
 // checks the context.
 type contextReader struct {
 	ctx    context.Context

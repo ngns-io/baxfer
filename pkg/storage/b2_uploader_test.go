@@ -13,7 +13,7 @@ import (
 )
 
 // fakeB2Writer mimics blazer's Writer: Close saves whatever was written,
-// unless the writer's context has already been cancelled.
+// unless the writer's context has already been canceled.
 type fakeB2Writer struct {
 	ctx       context.Context
 	buffer    bytes.Buffer
