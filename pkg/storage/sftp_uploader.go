@@ -16,6 +16,9 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// partialSuffix marks an upload that is still in progress or was interrupted.
+const partialSuffix = ".partial"
+
 type SFTPUploader struct {
 	client    *sftp.Client
 	sshClient *ssh.Client
@@ -108,23 +111,83 @@ func (u *SFTPUploader) Upload(ctx context.Context, key string, reader io.Reader,
 	}
 
 	fullPath := u.remotePath(key)
-	dir := path.Dir(fullPath)
 
-	// Ensure directory exists
-	if err := u.client.MkdirAll(dir); err != nil {
+	if err := u.client.MkdirAll(path.Dir(fullPath)); err != nil {
 		return fmt.Errorf("failed to create directory structure: %w", err)
 	}
 
-	// Create remote file
-	dstFile, err := u.client.Create(fullPath)
+	// Write under a temporary name and rename into place, so an interrupted
+	// upload never leaves a truncated file under the real key.
+	partialPath := fullPath + partialSuffix
+
+	if err := u.writeFile(ctx, partialPath, reader); err != nil {
+		return errors.Join(err, u.removeIfExists(partialPath))
+	}
+
+	if err := u.replace(partialPath, fullPath); err != nil {
+		return fmt.Errorf("failed to move completed upload %s into place: %w", partialPath, err)
+	}
+
+	return nil
+}
+
+func (u *SFTPUploader) writeFile(ctx context.Context, remotePath string, reader io.Reader) error {
+	file, err := u.client.Create(remotePath)
 	if err != nil {
 		return fmt.Errorf("failed to create remote file: %w", err)
 	}
-	defer dstFile.Close()
 
-	// Copy data
-	_, err = io.Copy(dstFile, reader)
-	return err
+	_, copyErr := io.Copy(file, contextReader{ctx: ctx, reader: reader})
+	closeErr := file.Close()
+
+	if copyErr != nil {
+		return fmt.Errorf("failed to write remote file: %w", copyErr)
+	}
+
+	if closeErr != nil {
+		return fmt.Errorf("failed to close remote file: %w", closeErr)
+	}
+
+	return nil
+}
+
+// replace renames from to to, overwriting any existing file. Plain SFTP
+// rename refuses to overwrite, so it uses OpenSSH's atomic posix-rename when
+// the server supports it, and otherwise removes the old file first.
+func (u *SFTPUploader) replace(from, to string) error {
+	if _, ok := u.client.HasExtension("posix-rename@openssh.com"); ok {
+		return u.client.PosixRename(from, to)
+	}
+
+	if err := u.client.Remove(to); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+
+	return u.client.Rename(from, to)
+}
+
+func (u *SFTPUploader) removeIfExists(remotePath string) error {
+	err := u.client.Remove(remotePath)
+	if err == nil || os.IsNotExist(err) {
+		return nil
+	}
+
+	return fmt.Errorf("failed to remove partial upload %s: %w", remotePath, err)
+}
+
+// contextReader stops a copy once ctx is cancelled; io.Copy itself never
+// checks the context.
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+
+	return r.reader.Read(p)
 }
 
 func (u *SFTPUploader) Download(ctx context.Context, key string, writer io.Writer) error {
