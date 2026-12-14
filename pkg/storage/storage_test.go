@@ -502,3 +502,70 @@ func TestPrune_DeleteError(t *testing.T) {
 
 	mockUploader.AssertExpectations(t)
 }
+
+func newDownloadContext(t *testing.T, key, outFile string) *cli.Context {
+	t.Helper()
+
+	set := flag.NewFlagSet("test", 0)
+	set.String("output", outFile, "doc")
+	set.Bool("non-interactive", true, "doc")
+	assert.NoError(t, set.Parse([]string{key}))
+
+	return cli.NewContext(&cli.App{}, set, nil)
+}
+
+func assertOnlyFiles(t *testing.T, dir string, expected ...string) {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	assert.NoError(t, err)
+
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+
+	assert.ElementsMatch(t, expected, names)
+}
+
+func TestDownload_FailureKeepsExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	outFile := filepath.Join(dir, "db.bak")
+	assert.NoError(t, os.WriteFile(outFile, []byte("precious local backup"), 0o644))
+
+	mockUploader := new(MockUploader)
+	mockLogger := NewMockLogger()
+	mockUploader.On("Download", mock.Anything, "db.bak", mock.Anything).Return(&UserError{Message: "File not found: db.bak"})
+	mockLogger.On("Error", mock.Anything, mock.Anything).Return()
+
+	err := Download(newDownloadContext(t, "db.bak", outFile), mockUploader, mockLogger)
+
+	assert.Error(t, err)
+	contents, readErr := os.ReadFile(outFile)
+	assert.NoError(t, readErr)
+	assert.Equal(t, "precious local backup", string(contents))
+	assertOnlyFiles(t, dir, "db.bak")
+}
+
+func TestDownload_SuccessReplacesExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	outFile := filepath.Join(dir, "db.bak")
+	assert.NoError(t, os.WriteFile(outFile, []byte("old"), 0o644))
+
+	mockUploader := new(MockUploader)
+	mockLogger := NewMockLogger()
+	mockUploader.On("Download", mock.Anything, "db.bak", mock.Anything).
+		Run(func(args mock.Arguments) {
+			_, _ = args.Get(2).(io.Writer).Write([]byte("fresh download"))
+		}).
+		Return(nil)
+	mockLogger.On("Info", mock.Anything, mock.Anything).Return()
+
+	err := Download(newDownloadContext(t, "db.bak", outFile), mockUploader, mockLogger)
+
+	assert.NoError(t, err)
+	contents, readErr := os.ReadFile(outFile)
+	assert.NoError(t, readErr)
+	assert.Equal(t, "fresh download", string(contents))
+	assertOnlyFiles(t, dir, "db.bak")
+}
