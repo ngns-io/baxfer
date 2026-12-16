@@ -52,11 +52,22 @@ jobs:
       - name: Run tests
         run: go test -v -race -coverprofile=coverage.txt -covermode=atomic ./...
 
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7
-        with:
-          files: ./coverage.txt
-          token: ${{ secrets.CODECOV_TOKEN }}
+      - name: Coverage summary
+        run: |
+          go tool cover -func=coverage.txt > coverage-by-function.txt
+          total=$(tail -1 coverage-by-function.txt | awk '{print $NF}')
+          echo "Total test coverage: $total"
+          {
+            echo "### Test coverage: $total"
+            echo
+            echo "<details><summary>Coverage by function</summary>"
+            echo
+            echo '```'
+            cat coverage-by-function.txt
+            echo '```'
+            echo
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build
