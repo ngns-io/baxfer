@@ -2,12 +2,12 @@ package storage
 
 type nopLogger struct{}
 
-func (nopLogger) Info(string, ...interface{})  {}
-func (nopLogger) Error(string, ...interface{}) {}
-func (nopLogger) Warn(string, ...interface{})  {}
-func (nopLogger) Debug(string, ...interface{}) {}
-func (nopLogger) Fatal(string, ...interface{}) {}
-func (nopLogger) Close() error                 { return nil }
+func (nopLogger) Info(string, ...any)  {}
+func (nopLogger) Error(string, ...any) {}
+func (nopLogger) Warn(string, ...any)  {}
+func (nopLogger) Debug(string, ...any) {}
+func (nopLogger) Fatal(string, ...any) {}
+func (nopLogger) Close() error         { return nil }
 
 // failingReader returns its data, then fails instead of returning io.EOF.
 type failingReader struct {
