@@ -461,7 +461,7 @@ Reference the example scripts for best practices in error handling, logging, and
 
 ## Building from Source
 
-1. Ensure you have Go 1.23 or later installed.
+1. Ensure you have Go 1.27 or later installed.
 
 2. Clone the repository:
    ```

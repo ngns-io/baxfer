@@ -1,6 +1,6 @@
 module github.com/ngns-io/baxfer
 
-go 1.23.2
+go 1.27.0
 
 require (
 	github.com/Backblaze/blazer v0.7.2
