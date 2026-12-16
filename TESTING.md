@@ -37,8 +37,8 @@
 
 ## Continuous Integration
 
-1. Set up GitHub Actions to run tests on every push and pull request.
-2. Configure the CI to report test coverage.
+1. GitHub Actions runs lint, the tests (with the race detector) and a build on every push to `main` and every pull request.
+2. The Test job's summary page shows total test coverage, with a breakdown by function.
 
 ## Best Practices
 
