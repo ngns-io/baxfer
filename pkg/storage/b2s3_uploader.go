@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/ngns-io/baxfer/pkg/logger"
 )
 
@@ -84,17 +82,4 @@ func newB2S3Client(ctx context.Context, region, endpoint, keyID, appKey string, 
 	}
 
 	return s3.NewFromConfig(cfg, append([]func(*s3.Options){endpointOptions}, optFns...)...), nil
-}
-
-func (u *B2S3Uploader) Upload(ctx context.Context, key string, reader io.Reader, size int64) error {
-	input := &s3.PutObjectInput{
-		Bucket:            &u.Bucket,
-		Key:               &key,
-		Body:              reader,
-		ContentLength:     aws.Int64(size),
-		ChecksumAlgorithm: types.ChecksumAlgorithmCrc32,
-	}
-
-	_, err := u.Uploader.Upload(ctx, input)
-	return err
 }
