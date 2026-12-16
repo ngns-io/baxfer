@@ -41,6 +41,13 @@ linters:
         linters:
           - errcheck
           - unparam
+      # feature/s3/manager is deprecated, but its replacement is pre-1.0. See
+      # the note at the top of pkg/storage/s3_base.go, which also suppresses
+      # this for standalone staticcheck.
+      - path: pkg/storage/s3_base\.go
+        linters:
+          - staticcheck
+        text: "SA1019: .*feature/s3/manager"
 
 formatters:
   enable:

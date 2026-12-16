@@ -1,5 +1,12 @@
 package storage
 
+// The S3 upload manager is deprecated in favor of feature/s3/transfermanager,
+// which is still pre-1.0. Keep using the manager, which still gets releases,
+// until the replacement is stable; then only this file needs to change. See
+// https://github.com/aws/aws-sdk-go-v2/discussions/3306.
+//
+//lint:file-ignore SA1019 feature/s3/manager is deprecated, but its replacement is pre-1.0
+
 import (
 	"context"
 	"errors"
