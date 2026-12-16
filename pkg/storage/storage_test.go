@@ -27,23 +27,23 @@ func NewMockLogger() *MockLogger {
 	return &MockLogger{}
 }
 
-func (m *MockLogger) Info(msg string, keysAndValues ...interface{}) {
+func (m *MockLogger) Info(msg string, keysAndValues ...any) {
 	m.Called(msg, keysAndValues)
 }
 
-func (m *MockLogger) Error(msg string, keysAndValues ...interface{}) {
+func (m *MockLogger) Error(msg string, keysAndValues ...any) {
 	m.Called(msg, keysAndValues)
 }
 
-func (m *MockLogger) Warn(msg string, keysAndValues ...interface{}) {
+func (m *MockLogger) Warn(msg string, keysAndValues ...any) {
 	m.Called(msg, keysAndValues)
 }
 
-func (m *MockLogger) Debug(msg string, keysAndValues ...interface{}) {
+func (m *MockLogger) Debug(msg string, keysAndValues ...any) {
 	m.Called(msg, keysAndValues)
 }
 
-func (m *MockLogger) Fatal(msg string, keysAndValues ...interface{}) {
+func (m *MockLogger) Fatal(msg string, keysAndValues ...any) {
 	m.Called(msg, keysAndValues)
 }
 
@@ -359,7 +359,7 @@ type mockFileInfo struct {
 	mode    os.FileMode
 	modTime time.Time
 	isDir   bool
-	sys     interface{}
+	sys     any
 }
 
 func (m *mockFileInfo) Name() string       { return m.name }
@@ -367,7 +367,7 @@ func (m *mockFileInfo) Size() int64        { return m.size }
 func (m *mockFileInfo) Mode() os.FileMode  { return m.mode }
 func (m *mockFileInfo) ModTime() time.Time { return m.modTime }
 func (m *mockFileInfo) IsDir() bool        { return m.isDir }
-func (m *mockFileInfo) Sys() interface{}   { return m.sys }
+func (m *mockFileInfo) Sys() any           { return m.sys }
 
 // Error path tests
 
@@ -410,7 +410,7 @@ func TestUpload_ContextCancellation(t *testing.T) {
 	defer os.RemoveAll(tempDir)
 
 	// Create multiple test files
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		testFile := filepath.Join(tempDir, "test"+string(rune('0'+i))+".bak")
 		err = os.WriteFile(testFile, []byte("test data"), 0644)
 		assert.NoError(t, err)

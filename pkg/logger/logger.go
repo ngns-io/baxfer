@@ -21,11 +21,11 @@ type LogConfig struct {
 
 // Logger is the interface that defines the logging methods
 type Logger interface {
-	Info(msg string, keysAndValues ...interface{})
-	Error(msg string, keysAndValues ...interface{})
-	Warn(msg string, keysAndValues ...interface{})
-	Debug(msg string, keysAndValues ...interface{})
-	Fatal(msg string, keysAndValues ...interface{})
+	Info(msg string, keysAndValues ...any)
+	Error(msg string, keysAndValues ...any)
+	Warn(msg string, keysAndValues ...any)
+	Debug(msg string, keysAndValues ...any)
+	Fatal(msg string, keysAndValues ...any)
 	Close() error
 }
 
@@ -80,25 +80,25 @@ func (l *ZapLogger) Close() error {
 	return l.sugar.Sync()
 }
 
-func (l *ZapLogger) Info(msg string, keysAndValues ...interface{}) {
+func (l *ZapLogger) Info(msg string, keysAndValues ...any) {
 	if !l.quietMode {
 		l.sugar.Infow(msg, keysAndValues...)
 	}
 }
 
-func (l *ZapLogger) Error(msg string, keysAndValues ...interface{}) {
+func (l *ZapLogger) Error(msg string, keysAndValues ...any) {
 	l.sugar.Errorw(msg, keysAndValues...)
 }
 
-func (l *ZapLogger) Warn(msg string, keysAndValues ...interface{}) {
+func (l *ZapLogger) Warn(msg string, keysAndValues ...any) {
 	l.sugar.Warnw(msg, keysAndValues...)
 }
 
-func (l *ZapLogger) Debug(msg string, keysAndValues ...interface{}) {
+func (l *ZapLogger) Debug(msg string, keysAndValues ...any) {
 	l.sugar.Debugw(msg, keysAndValues...)
 }
 
-func (l *ZapLogger) Fatal(msg string, keysAndValues ...interface{}) {
+func (l *ZapLogger) Fatal(msg string, keysAndValues ...any) {
 	l.sugar.Fatalw(msg, keysAndValues...)
 	// Note: Fatalw already calls os.Exit(1), no need for explicit exit
 }

@@ -49,8 +49,7 @@ func isNotFoundError(err error) bool {
 
 // isAccessDeniedError checks if the error represents an access denied condition
 func isAccessDeniedError(err error) bool {
-	var apiErr smithy.APIError
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[smithy.APIError](err); ok {
 		code := apiErr.ErrorCode()
 		if code == "AccessDenied" || code == "Forbidden" || code == "403" {
 			return true

@@ -146,8 +146,7 @@ func newDownloadCommand() *cli.Command {
 			err = storage.Download(c, uploader, log)
 			if err != nil {
 				// If it's our user error, just show the message
-				var userErr *storage.UserError
-				if errors.As(err, &userErr) {
+				if userErr, ok := errors.AsType[*storage.UserError](err); ok {
 					return cli.Exit(userErr.Message, 1)
 				}
 				return cli.Exit(fmt.Sprintf("Download failed: %v", err), 1)
