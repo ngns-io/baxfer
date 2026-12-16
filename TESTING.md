@@ -84,6 +84,53 @@ export SFTP_KNOWN_HOSTS=/path/to/known_hosts  # optional, defaults to ~/.ssh/kno
 go test -v ./test/integration
 ```
 
+## Acceptance Tests
+
+`test/acceptance/Invoke-BaxferAcceptanceTest.ps1` tests a built baxfer executable end to end against one real provider, the way a backup job uses it. Use it to check a release build, especially the Windows build, before tagging a release.
+
+For each provider it checks:
+
+- the executable runs and, with `-ChecksumFile`, matches the release checksums
+- `--logfile` works before and after the subcommand
+- upload, including `.BAK` files and nested folders, while non-backup files are left out
+- files that haven't changed are skipped, and a changed file is uploaded again
+- `--compress`
+- downloads match the originals, a failed download leaves an existing file untouched, and a successful one replaces it
+- peak memory while uploading a large file (200 MB by default) with the progress bar
+- stopping baxfer mid-upload, as Task Scheduler's End does, stores nothing under the real key
+- prune rejects a negative `--age`, and deletes only backup files under the given folder (`--dry-run` lists them first)
+- for SFTP, an unknown host key is refused
+
+**Use a test bucket or SFTP folder, never a production one.** Everything the tests create goes under `baxfer-acceptance/<run id>/`, and the script deletes it with `baxfer prune` when it finishes.
+
+### Running it on Windows Server
+
+1. Copy the release's `baxfer_windows_amd64.exe` and `checksums_sha256.txt` to the server. Rename the executable to `baxfer.exe` and put it in `C:\Program Files\baxfer\`.
+2. Copy the script to the server. A copy downloaded from the internet is blocked by the default execution policy until you unblock it:
+   ```powershell
+   Unblock-File .\Invoke-BaxferAcceptanceTest.ps1
+   ```
+3. Set the provider's credential variables (see the README), or let the script prompt for them. Prompted values are kept for that PowerShell process only and cleared at the end.
+4. Run it once per provider, for example:
+   ```powershell
+   .\Invoke-BaxferAcceptanceTest.ps1 -Provider s3 -Bucket baxfer-test -Region us-west-2 -ChecksumFile .\checksums_sha256.txt
+   .\Invoke-BaxferAcceptanceTest.ps1 -Provider sftp -SftpHost backup.example.com -SftpUser backup -SftpPath /srv/baxfer-test -KnownHostsFile C:\ProgramData\baxfer\known_hosts
+   ```
+   Add `-WhatIf` to run only the read-only checks and see what would be uploaded and deleted. `Get-Help .\Invoke-BaxferAcceptanceTest.ps1 -Full` lists every parameter.
+
+The script prints a PASS, FAIL, WARN or SKIP line for each check. It exits with code 1 if anything failed. The transcript, `results.csv` and every baxfer log and output file are saved under `C:\ProgramData\baxfer\acceptance-tests\<run id>\`.
+
+It runs on Windows PowerShell 5.1, which is built into Windows Server 2016 to 2025, and on PowerShell 7 on any OS. On macOS and Linux, pass `-BaxferPath`; those platforms can't report baxfer's peak memory, so that check is a WARN there.
+
+Notes:
+
+- **Interrupted upload:** this check reports WARN (inconclusive) if the upload finishes before baxfer is stopped. Raise `-LargeFileMB` or lower `-KillAfterSeconds`.
+- **Leftovers from the interrupted upload:**
+  - S3 and R2 keep the incomplete multipart upload, and B2 keeps the unfinished large file, until a bucket lifecycle rule removes it.
+  - B2 also keeps hidden file versions.
+  - On SFTP, empty folders remain under the run's prefix.
+- **Clocks:** if the unchanged-files check reports that everything was uploaded again, the provider's clock may be behind this machine's.
+
 ## Performance Tests
 
 1. Use benchmarks for performance-critical code:
