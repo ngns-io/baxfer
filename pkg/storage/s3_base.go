@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
@@ -36,6 +37,22 @@ func NewS3CompatibleUploader(client *s3.Client, bucket, providerName string, log
 		ProviderName: providerName,
 		Uploader:     uploader,
 	}
+}
+
+// Upload goes through the multipart upload manager rather than a single
+// PutObject: it buffers streams of unknown length (such as --compress output)
+// into parts with a known Content-Length, reads files in sections without
+// buffering them, and handles files over the 5 GB single-request limit.
+func (u *S3CompatibleUploader) Upload(ctx context.Context, key string, reader io.Reader, size int64) error {
+	_, err := u.Uploader.Upload(ctx, &s3.PutObjectInput{
+		Bucket:            &u.Bucket,
+		Key:               &key,
+		Body:              reader,
+		ContentLength:     aws.Int64(size),
+		ChecksumAlgorithm: types.ChecksumAlgorithmCrc32,
+	})
+
+	return err
 }
 
 func (u *S3CompatibleUploader) Download(ctx context.Context, key string, writer io.Writer) error {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
@@ -63,23 +62,6 @@ func NewR2Uploader(bucket string, log logger.Logger) (*R2Uploader, error) {
 		"bucket", bucket)
 
 	return uploader, nil
-}
-
-func (u *R2Uploader) Upload(ctx context.Context, key string, reader io.Reader, size int64) error {
-	input := &s3.PutObjectInput{
-		Bucket:            &u.Bucket,
-		Key:               &key,
-		Body:              reader,
-		ContentLength:     aws.Int64(size),
-		ChecksumAlgorithm: types.ChecksumAlgorithmCrc32,
-	}
-
-	// Go through the multipart upload manager rather than a single PutObject:
-	// it buffers streams of unknown length (such as --compress output) into
-	// parts with a known Content-Length, and handles files over the 5 GB
-	// single-request limit.
-	_, err := u.Uploader.Upload(ctx, input)
-	return err
 }
 
 // FileExists overrides the base implementation with R2-specific error handling
