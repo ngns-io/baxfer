@@ -68,6 +68,10 @@ jobs:
         id: version
         run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
 
+      - name: Add Windows version details
+        if: matrix.goos == 'windows'
+        run: ./scripts/windows-resources.sh "${GITHUB_REF_NAME}"
+
       - name: Build binary
         env:
           GOOS: ${{ matrix.goos }}
@@ -91,12 +95,82 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: baxfer_${{ matrix.goos }}_${{ matrix.goarch }}
-          path: dist/*
+          path: dist/baxfer_*
+          retention-days: 1
+
+  # Signs the Windows binary through SignPath once it is set up (see "Windows
+  # Code Signing" in RELEASE.md). Until then this job is skipped and the
+  # release contains the unsigned binary.
+  sign-windows:
+    name: Sign Windows binary
+    needs: build
+    if: vars.SIGNPATH_ORGANIZATION_ID != ''
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Download unsigned binary
+        uses: actions/download-artifact@v8
+        with:
+          name: baxfer_windows_amd64
+          path: unsigned
+
+      # SignPath fetches the artifact from GitHub by ID, so it has to come from
+      # an upload step in this job.
+      - name: Upload binary for signing
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-unsigned
+          path: unsigned/baxfer_windows_amd64.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      # Each release has to be approved by hand in SignPath, so wait up to
+      # three hours.
+      - name: Sign with SignPath
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(github.ref_name) }}
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: signed
+
+      - name: Verify signature and version details
+        shell: pwsh
+        run: |
+          $file = Get-Item signed/baxfer_windows_amd64.exe
+          $signature = Get-AuthenticodeSignature $file
+          $signature | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+          if ($signature.Status -ne 'Valid') {
+              throw "Signature status is $($signature.Status), expected Valid"
+          }
+          if ($file.VersionInfo.ProductVersion -ne $env:GITHUB_REF_NAME) {
+              throw "Product version is '$($file.VersionInfo.ProductVersion)', expected $env:GITHUB_REF_NAME"
+          }
+
+      - name: Upload signed binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-signed
+          path: signed/baxfer_windows_amd64.exe
+          if-no-files-found: error
           retention-days: 1
 
   release:
     name: Release
-    needs: build
+    needs: [build, sign-windows]
+    # Runs when signing is skipped (not set up), but never when it fails: a
+    # release must not silently fall back to an unsigned binary.
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -109,10 +183,17 @@ jobs:
           path: artifacts
 
       - name: Prepare release files
+        env:
+          SIGNING_RESULT: ${{ needs.sign-windows.result }}
         run: |
           mkdir -p release
-          # Move all binaries to release directory
-          find artifacts -type f -name 'baxfer_*' ! -name 'checksums.txt' -exec mv {} release/ \;
+          # Move the binary from each build job's artifact to the release directory
+          find artifacts -path 'artifacts/baxfer_*' -type f -name 'baxfer_*' -exec mv {} release/ \;
+          if [ "$SIGNING_RESULT" = "success" ]; then
+            mv -f artifacts/windows-signed/baxfer_windows_amd64.exe release/
+          else
+            echo "::warning title=Unsigned Windows binary::Code signing is not set up, so baxfer_windows_amd64.exe is unsigned. See RELEASE.md."
+          fi
           # Generate combined checksums
           cd release
           sha256sum baxfer_* > checksums_sha256.txt
@@ -135,6 +216,8 @@ jobs:
 
       - name: Generate release notes
         id: release_notes
+        env:
+          SIGNING_RESULT: ${{ needs.sign-windows.result }}
         run: |
           # Get the previous tag
           PREV_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
@@ -184,7 +267,17 @@ jobs:
           chmod +x baxfer_linux_amd64
           sudo mv baxfer_linux_amd64 /usr/local/bin/baxfer
           ```
+
+          ## Code signing policy
+
           NOTES_EOF
+
+          if [ "$SIGNING_RESULT" = "success" ]; then
+            echo "The Windows binary is code-signed. The certificate is issued to SignPath Foundation, which appears as the publisher." >> release_notes.md
+          else
+            echo "The Windows binary in this release is not code-signed, so Windows may warn about it or block it. Check its SHA256 checksum before running it." >> release_notes.md
+          fi
+          echo "See the [code signing policy](https://github.com/${GITHUB_REPOSITORY}#code-signing-policy)." >> release_notes.md
 
           cat release_notes.md
 
