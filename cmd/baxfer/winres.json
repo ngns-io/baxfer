@@ -1,0 +1,19 @@
+{
+  "RT_VERSION": {
+    "#1": {
+      "0409": {
+        "info": {
+          "0409": {
+            "CompanyName": "Evenhouse Consulting, Inc.",
+            "FileDescription": "baxfer - backup file storage tool",
+            "InternalName": "baxfer",
+            "LegalCopyright": "(c) 2026 Evenhouse Consulting, Inc.",
+            "OriginalFilename": "baxfer.exe",
+            "ProductName": "baxfer",
+            "Comments": "Open source (MIT): https://github.com/ngns-io/baxfer"
+          }
+        }
+      }
+    }
+  }
+}

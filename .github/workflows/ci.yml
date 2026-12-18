@@ -85,6 +85,11 @@ jobs:
       - name: Build
         run: go build -v ./...
 
+      # Releases are only built from tags, so check the Windows build and its
+      # version details here.
+      - name: Build for Windows
+        run: ./scripts/build-windows.sh v0.0.0-ci
+
       - name: Verify binary runs
         run: |
           go build -o baxfer ./cmd/baxfer

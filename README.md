@@ -35,6 +35,7 @@ No warranty is provided, either expressed or implied. The authors and contributo
   - [Linux Cron Setup](#linux-cron-setup)
 - [Building from Source](#building-from-source)
 - [Testing](#testing)
+- [Code signing policy](#code-signing-policy)
 - [Contributing](#contributing)
 - [License](#license)
 
@@ -53,6 +54,10 @@ No warranty is provided, either expressed or implied. The authors and contributo
 ### Pre-built Binaries
 
 Download the latest pre-built binary for your operating system from the [Releases](https://github.com/ngns-io/baxfer/releases) page.
+
+On Windows, Microsoft Defender may flag an unsigned baxfer download as malware, because it is wary of new, unsigned programs. See the [code signing policy](#code-signing-policy) for whether a release is signed, and compare the file's SHA256 checksum with `checksums_sha256.txt` from the same release before running it.
+
+To uninstall, delete the binary. If you set up a scheduled task or cron job for it, remove that too.
 
 ### Using Go
 
@@ -510,6 +515,23 @@ To run tests with coverage:
 go test -coverprofile=coverage.out ./...
 go tool cover -html=coverage.out
 ```
+
+## Code signing policy
+
+**Status:** Windows releases are not code-signed yet. Signing through SignPath Foundation's program for open source projects is planned, and each release's notes say whether its Windows binary is signed. The rest of this policy applies once signing starts:
+
+- Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Windows shows SignPath Foundation as the publisher.
+- Only binaries built from this repository by its [release workflow](.github/workflows/release.yml) are signed.
+- Every release is approved for signing by hand.
+
+Team roles:
+
+- Committers and reviewers: [ngns-io](https://github.com/ngns-io)
+- Approvers: [ngns-io](https://github.com/ngns-io)
+
+Changes proposed by anyone else are reviewed by a committer before they are merged.
+
+**Privacy policy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. It connects only to the storage provider you configure, to transfer, list and delete the files you ask it to.
 
 ## Contributing
 

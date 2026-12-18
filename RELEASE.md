@@ -39,6 +39,8 @@ Runs on every push to `main` and on pull requests:
 Triggered automatically when a version tag is pushed:
 - Runs tests
 - Builds binaries for all platforms (darwin/linux/windows × amd64/arm64)
+- Adds version details to the Windows binary (`scripts/windows-resources.sh`)
+- Signs the Windows binary, once [code signing](#windows-code-signing) is set up
 - Generates SHA256 checksums
 - Creates GitHub Release with release notes
 
@@ -127,6 +129,45 @@ For experienced maintainers:
 VERSION="v0.1.0-alpha.6" && git tag -a "$VERSION" -m "Release $VERSION" && git push origin "$VERSION"
 ```
 
+## Windows Code Signing
+
+The release workflow signs the Windows binary through [SignPath Foundation](https://signpath.org), which signs open source projects for free. Until it is set up, the `Sign Windows binary` job is skipped, and releases contain an unsigned Windows binary with a warning on the workflow run.
+
+### Setting it up (once)
+
+1. Turn on two-factor authentication for the GitHub account, then apply at <https://signpath.org/apply.html>. SignPath decides whether to accept a project; its [conditions](https://signpath.org/terms.html) include an open source license, active maintenance, an existing release, and the [code signing policy](README.md#code-signing-policy) in the README.
+2. In SignPath, add the predefined trusted build system **GitHub.com** and link it to the project.
+3. Give the project this artifact configuration. It signs the binary only if its version details match the release:
+   ```xml
+   <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+     <parameters>
+       <parameter name="version" required="true" />
+     </parameters>
+     <zip-file>
+       <pe-file path="baxfer_windows_amd64.exe" product-name="baxfer" product-version="${version}">
+         <authenticode-sign />
+       </pe-file>
+     </zip-file>
+   </artifact-configuration>
+   ```
+4. Create an API token for a SignPath user with submitter permission on the project, and store it as a repository secret. The command prompts for the value:
+   ```bash
+   gh secret set SIGNPATH_API_TOKEN
+   ```
+5. Set these repository variables. Set the organization ID last, because it turns signing on:
+   ```bash
+   gh variable set SIGNPATH_PROJECT_SLUG --body "<project slug>"
+   gh variable set SIGNPATH_SIGNING_POLICY_SLUG --body "<release signing policy slug>"
+   gh variable set SIGNPATH_ORGANIZATION_ID --body "<organization id>"
+   ```
+6. Push a pre-release tag to test it, then update the status line of the README's code signing policy.
+
+### On each release
+
+Approve the signing request in SignPath when the `Sign Windows binary` job starts. The job waits up to three hours. If signing fails or isn't approved in time, no release is published, so an unsigned binary never goes out by accident. Re-run the failed jobs within a day, while the build artifacts still exist.
+
+To go back to unsigned releases, delete the `SIGNPATH_ORGANIZATION_ID` variable.
+
 ## Graduating from Pre-release to Stable
 
 When ready to release v1.0.0 (stable):
@@ -189,6 +230,7 @@ GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/ngns-i
 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags="-s -w -X github.com/ngns-io/baxfer/internal/cli.version=$VERSION" -o dist/baxfer_darwin_arm64 ./cmd/baxfer
 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/ngns-io/baxfer/internal/cli.version=$VERSION" -o dist/baxfer_linux_amd64 ./cmd/baxfer
 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X github.com/ngns-io/baxfer/internal/cli.version=$VERSION" -o dist/baxfer_linux_arm64 ./cmd/baxfer
+./scripts/windows-resources.sh "$VERSION"
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -X github.com/ngns-io/baxfer/internal/cli.version=$VERSION" -o dist/baxfer_windows_amd64.exe ./cmd/baxfer
 
 # Generate checksums

@@ -20,6 +20,8 @@ echo "  Output:  ${OUTPUT_FILE}"
 
 mkdir -p "${OUTPUT_DIR}"
 
+"$(dirname "$0")/windows-resources.sh" "${VERSION}"
+
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build \
     -trimpath \
     -ldflags="-s -w -X github.com/ngns-io/baxfer/internal/cli.version=${VERSION}" \
