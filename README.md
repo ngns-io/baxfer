@@ -64,7 +64,7 @@ To uninstall, delete the binary. If you set up a scheduled task or cron job for 
 If you have Go installed, you can install Baxfer using:
 
 ```
-go install github.com/ngns-io/baxfer@latest
+go install github.com/ngns-io/baxfer/cmd/baxfer@latest
 ```
 
 ## Usage
